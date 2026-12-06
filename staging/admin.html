@@ -28,16 +28,35 @@
 
 <!-- App -->
 <div id="v-app" class="app" hidden>
-  <nav class="nav" aria-label="Secciones">
+  <nav class="nav" aria-label="Menú principal">
     <img class="logo" src="logo-compacto.png" alt="Action Clean" width="356" height="160">
-    <button class="nav-item" data-vista="pendientes" aria-current="page">Pendientes <span class="cnt" id="n-pend" hidden></span></button>
-    <button class="nav-item" data-vista="jornadas">Jornadas</button>
-    <div class="sep" role="presentation"></div>
-    <button class="nav-item" data-vista="empleadas">Empleadas</button>
-    <button class="nav-item" data-vista="centros">Centros</button>
-    <div class="nav-pie">
-      <span id="pie-entorno"></span>
-      <button class="enlace" id="b-salir" type="button">Salir</button>
+
+    <div class="areas">
+      <!-- Cada área de Action Clean es un grupo: Programación hoy; luego Mercadeo, Contable y financiera, SST, Recursos humanos. -->
+      <section class="grupo" data-grupo="programacion">
+        <button class="grupo-cab" type="button" aria-expanded="true" aria-controls="g-programacion">
+          <span>Programación</span>
+          <svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+        </button>
+        <div class="grupo-items" id="g-programacion">
+          <button class="nav-item" data-vista="pendientes" aria-current="page"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5h6M9 3h6a1 1 0 0 1 1 1v1a1 1 0 0 1-1 1H9a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1Z"/><path d="M16 4h1.5A1.5 1.5 0 0 1 19 5.5v14A1.5 1.5 0 0 1 17.5 21h-11A1.5 1.5 0 0 1 5 19.5v-14A1.5 1.5 0 0 1 6.5 4H8"/><path d="m9 13 2 2 4-4"/></svg><span class="txt">Pendientes</span> <span class="cnt" id="n-pend" hidden></span></button>
+          <button class="nav-item" data-vista="jornadas"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="5" width="17" height="15.5" rx="2"/><path d="M3.5 9.5h17M8 3v4M16 3v4"/><path d="M12 13v3l2 1"/></svg><span class="txt">Jornadas</span></button>
+          <button class="nav-item" data-vista="empleadas"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0"/><path d="M16 4.5a3.5 3.5 0 0 1 0 7M18.5 14a6.5 6.5 0 0 1 3 6"/></svg><span class="txt">Empleadas</span></button>
+          <button class="nav-item" data-vista="centros"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21s-7-6.2-7-11.5a7 7 0 0 1 14 0C19 14.8 12 21 12 21Z"/><circle cx="12" cy="9.5" r="2.5"/></svg><span class="txt">Centros</span></button>
+        </div>
+      </section>
+    </div>
+
+    <div class="usuario">
+      <div class="menu-usuario" id="menu-usuario" role="menu" aria-labelledby="b-usuario" hidden>
+        <p class="menu-info"><span id="u-correo-menu"></span><small id="pie-entorno"></small></p>
+        <button class="menu-item" role="menuitem" id="b-salir" type="button"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 4h3.5A1.5 1.5 0 0 1 20 5.5v13a1.5 1.5 0 0 1-1.5 1.5H15"/><path d="M10 16.5 14.5 12 10 7.5M14.5 12H4"/></svg>Cerrar sesión</button>
+      </div>
+      <button class="usuario-btn" id="b-usuario" type="button" aria-haspopup="menu" aria-expanded="false" aria-controls="menu-usuario">
+        <span class="avatar" id="u-iniciales" aria-hidden="true"></span>
+        <span class="usuario-txt"><b id="u-nombre">Administración</b><small id="u-correo"></small></span>
+        <svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 15 6-6 6 6"/></svg>
+      </button>
     </div>
   </nav>
 

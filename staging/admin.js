@@ -3,7 +3,7 @@
    generar_codigo). Nunca innerHTML con datos: el DOM se arma con h(). */
 "use strict";
 
-const VERSION = "v0.2.1";
+const VERSION = "v0.3.0";
 const ENTORNOS = {
   staging: { nombre: "Pruebas", url: "https://yunevkubrndtccgocwfg.supabase.co", llave: "sb_publishable_zkDa9TL99nHBMzTDPW4FRA_m7fEx2cq" },
   produccion: null,
@@ -105,9 +105,50 @@ $("f-login").addEventListener("submit", async (ev) => {
 });
 $("b-salir").addEventListener("click", async () => { await sb.auth.signOut(); location.reload(); });
 
+/* ───────── Menú del usuario (abajo a la izquierda) ───────── */
+function menuUsuario(abrir) {
+  const b = $("b-usuario"), m = $("menu-usuario");
+  if (abrir === undefined) abrir = m.hidden;
+  m.hidden = !abrir;
+  b.setAttribute("aria-expanded", String(abrir));
+  if (abrir) $("b-salir").focus();
+}
+$("b-usuario").addEventListener("click", () => menuUsuario());
+document.addEventListener("click", (ev) => { if (!$("menu-usuario").hidden && !ev.target.closest(".usuario")) menuUsuario(false); });
+document.addEventListener("keydown", (ev) => {
+  if (ev.key === "Escape" && !$("menu-usuario").hidden) { menuUsuario(false); $("b-usuario").focus(); }
+});
+
+/* ───────── Grupos de área (plegables; se recuerda el estado) ───────── */
+document.querySelectorAll(".grupo-cab").forEach((b) => {
+  const clave = `ac_admin_grupo_${b.closest(".grupo").dataset.grupo}`;
+  if (localStorage.getItem(clave) === "0") b.setAttribute("aria-expanded", "false");
+  b.addEventListener("click", () => {
+    const abierto = b.getAttribute("aria-expanded") !== "true";
+    b.setAttribute("aria-expanded", String(abierto));
+    localStorage.setItem(clave, abierto ? "1" : "0");
+  });
+});
+
+async function pintarUsuario() {
+  const { data: { session } } = await sb.auth.getSession();
+  const correo = session?.user?.email || "";
+  let nombre = "";
+  if (session) {
+    const { data } = await sb.from("admins").select("nombre").eq("user_id", session.user.id).maybeSingle();
+    nombre = data?.nombre || "";
+  }
+  const visible = nombre || correo.split("@")[0] || "Administración";
+  $("u-nombre").textContent = visible;
+  $("u-correo").textContent = correo;
+  $("u-correo-menu").textContent = correo;
+  $("u-iniciales").textContent = visible.split(/[\s.]+/).filter(Boolean).slice(0, 2).map((p) => p[0].toUpperCase()).join("");
+}
+
 async function entrar() {
   $("v-login").hidden = true; $("v-app").hidden = false;
   $("j-fecha").value = hoyISO();
+  pintarUsuario();
   await cargarMaestros();
   irA(location.hash.slice(1) || "pendientes");
 }
