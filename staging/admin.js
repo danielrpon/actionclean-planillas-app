@@ -3,7 +3,7 @@
    generar_codigo). Nunca innerHTML con datos: el DOM se arma con h(). */
 "use strict";
 
-const VERSION = "v0.3.0";
+const VERSION = "v0.3.1";
 const ENTORNOS = {
   staging: { nombre: "Pruebas", url: "https://yunevkubrndtccgocwfg.supabase.co", llave: "sb_publishable_zkDa9TL99nHBMzTDPW4FRA_m7fEx2cq" },
   produccion: null,
@@ -16,7 +16,7 @@ const URL_APP = location.href.replace(/admin\.html.*$/, "");
 const $ = (id) => document.getElementById(id);
 const esNum = (v) => typeof v === "number" && Number.isFinite(v);
 let sb = null;
-const datos = { centros: [], clientes: [], empleadas: [], accesos: new Map() };
+const datos = { centros: [], clientes: [], empleadas: [], horarios: [], accesos: new Map() };
 
 /* ───────── Utilidades ───────── */
 function h(tag, attrs = {}, ...hijos) {
@@ -153,13 +153,14 @@ async function entrar() {
   irA(location.hash.slice(1) || "pendientes");
 }
 async function cargarMaestros() {
-  const [c, cl, e, a] = await Promise.all([
+  const [c, cl, e, a, hs] = await Promise.all([
     sb.from("centros").select("id,cliente_id,nombre,direccion,lat,lng,radio_m,activo,coordenadas_confirmadas").order("nombre"),
     sb.from("clientes").select("id,nombre").order("nombre"),
     sb.from("empleadas").select("id,cedula,nombre,perfil,puesto,centro_habitual_id,activa,user_id").order("nombre"),
     sb.rpc("accesos_admin"),
+    sb.from("horarios_habituales").select("empleada_id,centro_id,dias,hora_inicio,hora_fin,vigente_desde,vigente_hasta"),
   ]);
-  datos.centros = c.data || []; datos.clientes = cl.data || []; datos.empleadas = e.data || [];
+  datos.centros = c.data || []; datos.clientes = cl.data || []; datos.empleadas = e.data || []; datos.horarios = hs.data || [];
   datos.accesos = new Map((a.data || []).map((x) => [x.empleada_id, x]));
 }
 const centroPorId = (id) => datos.centros.find((c) => c.id === id);
@@ -178,14 +179,21 @@ function irA(v) {
 }
 
 /* ───────── Pendientes ───────── */
+const horarioDeJornada = (j) => Turnos.horarioDe(datos.horarios, j.empleada_id, j.centro_id, j.fecha);
+// Abierta de un día anterior y fuera de su turno. Un turno nocturno en curso no es un pendiente.
+function sinSalida(j) {
+  if (j.estado !== "abierta" || j.fecha >= hoyISO()) return false;
+  const ent = horaEfectiva(j.marcas.find((m) => m.tipo === "entrada"));
+  return !ent || !Turnos.enCurso(j.fecha, ent, horarioDeJornada(j));
+}
+const otroDia = (ent, sal) => ent && sal && fmtDia(horaEfectiva(ent)) !== fmtDia(horaEfectiva(sal));
 async function pintarPendientes() {
   const lista = $("pend-lista");
   const { data: js, error } = await sb.from("jornadas")
     .select("id,empleada_id,centro_id,fecha,estado,validacion,pendiente_paula,minutos_adicionales,motivo_adicional,marcas(id,tipo,registrada_en,hora_declarada,declarada,lat,lng,precision_m,distancia_m,selfie_path,validacion)")
     .is("revisada_en", null).order("creado_en", { ascending: false }).limit(200);
   if (error) { if (await revisarSesion()) lista.replaceChildren(h("p", { class: "vacio" }, "No se pudieron cargar los pendientes. Toque «Actualizar».")); return; }
-  const hoy = hoyISO();
-  const pend = (js || []).filter((j) => j.validacion !== "verde" || (j.estado === "abierta" && j.fecha < hoy));
+  const pend = (js || []).filter((j) => j.validacion !== "verde" || sinSalida(j));
   const bloqueadas = datos.empleadas.filter((e) => datos.accesos.get(e.id)?.bloqueada);
   const total = pend.length + bloqueadas.length;
   $("n-pend").textContent = total; $("n-pend").hidden = !total;
@@ -209,8 +217,7 @@ function filaPendiente(j) {
   const c = centroPorId(j.centro_id);
   const ent = j.marcas.find((m) => m.tipo === "entrada");
   const sal = j.marcas.find((m) => m.tipo === "salida");
-  const hoy = hoyISO();
-  const abiertaVieja = j.estado === "abierta" && j.fecha < hoy;
+  const abiertaVieja = sinSalida(j);
 
   let tipo = j.validacion, etiqueta, explica;
   const conGps = [ent, sal].find((m) => m && esNum(m.lat));
@@ -235,7 +242,7 @@ function filaPendiente(j) {
   const cont = h("div", { class: "pend" },
     estadoChip(tipo, etiqueta),
     h("div", { class: "quien" }, h("b", {}, e ? e.nombre : "—"),
-      h("small", {}, `${fmtDia(horaEfectiva(ent) || j.fecha)} · ${fmtHora(horaEfectiva(ent))} – ${sal ? fmtHora(horaEfectiva(sal)) : "…"}`),
+      h("small", {}, `${fmtDia(horaEfectiva(ent) || j.fecha)} · ${fmtHora(horaEfectiva(ent))} – ${sal ? fmtHora(horaEfectiva(sal)) + (otroDia(ent, sal) ? ` (${fmtDia(horaEfectiva(sal))})` : "") : "…"}`),
       h("small", {}, c ? c.nombre : "Sin centro")),
     h("div", { class: "por" }, explica, conGps ? [" ", mapa(conGps.lat, conGps.lng), "."] : null),
   );
@@ -272,8 +279,17 @@ function filaPendiente(j) {
 
   if (abiertaVieja) {
     acc.append(h("button", { class: "btn chico", type: "button", onclick: () => {
-      const hora = h("input", { type: "time", value: "14:30", "aria-label": "Hora de salida" });
-      formMotivo("Cerrar jornada", (motivo) => rpc("cerrar_jornada", { p_jornada_id: j.id, p_hora: `${j.fecha}T${hora.value}:00-05:00`, p_motivo: motivo }), [hora]);
+      const hora = h("input", { type: "time", value: horarioDeJornada(j)?.hora_fin.slice(0, 5) || "14:30", "aria-label": "Hora de salida" });
+      const dia = h("span", { class: "dia-salida", "aria-live": "polite" });
+      const leer = () => Turnos.salidaDeclarada(j.fecha, hora.value, horaEfectiva(ent));
+      const pintar = () => { dia.textContent = hora.value ? `Salida: ${fmtDia(leer().salida)}` : ""; };
+      hora.addEventListener("input", pintar); pintar();
+      formMotivo("Cerrar jornada", async (motivo) => {
+        if (!hora.value) throw new Error("Escriba la hora de salida.");
+        const { salida, error } = leer();
+        if (error) throw new Error(error);
+        await rpc("cerrar_jornada", { p_jornada_id: j.id, p_hora: salida.toISOString(), p_motivo: motivo });
+      }, [hora, dia]);
     } }, "Cerrar con hora"));
   }
   if (!c) {
@@ -316,7 +332,7 @@ async function pintarJornadas() {
       h("td", {}, empleadaPorId(j.empleada_id)?.nombre || "—"),
       h("td", {}, centroPorId(j.centro_id)?.nombre || "Sin centro"),
       h("td", { class: "h" }, fmtHora(horaEfectiva(ent))),
-      h("td", { class: "h" }, sal ? fmtHora(horaEfectiva(sal)) : "—"),
+      h("td", { class: "h" }, sal ? fmtHora(horaEfectiva(sal)) : "—", otroDia(ent, sal) ? h("small", {}, fmtDia(horaEfectiva(sal))) : null),
       h("td", { class: "num h" }, horas != null ? fmtDuracion(horas) : "—"),
       h("td", {}, j.estado === "abierta" ? estadoChip("abierta") : estadoChip(j.validacion, j.revisada_en && j.validacion !== "verde" ? "Revisada" : null)),
       h("td", {}, h("small", {}, notas || "")));
@@ -371,14 +387,21 @@ async function abrirFormEmpleada(e) {
   const habitual = h("select", {}, ...opcCentros(e?.centro_habitual_id));
   const activa = h("select", {}, h("option", { value: "1", selected: e?.activa !== false }, "Activa"), h("option", { value: "0", selected: e?.activa === false }, "Inactiva"));
   const err = h("p", { class: "error", role: "alert", hidden: true });
+  const horarios = await bloqueHorarios(e, () => ({ perfil: perfil.value, centro: habitual.value }));
   const guardar = h("button", { class: "btn", type: "button", onclick: async () => {
     err.hidden = true;
     const fila = { nombre: nombre.value.trim(), cedula: cedula.value.replace(/\D/g, ""), perfil: perfil.value, puesto: puesto.value, centro_habitual_id: habitual.value || null, activa: activa.value === "1" };
     if (!fila.nombre || fila.cedula.length < 5) { err.textContent = "Nombre y cédula (solo números) son obligatorios."; err.hidden = false; return; }
+    if (!horarios.validar()) return;
     ocupado(guardar, true);
     const r = e ? await sb.from("empleadas").update(fila).eq("id", e.id).select().single() : await sb.from("empleadas").insert(fila).select().single();
+    if (r.error) { ocupado(guardar, false); err.textContent = errorTexto(r.error); err.hidden = false; return; }
+    const errHorarios = await horarios.guardar(r.data.id);
     ocupado(guardar, false);
-    if (r.error) { err.textContent = errorTexto(r.error); err.hidden = false; return; }
+    if (errHorarios) {
+      toast("La ficha se guardó, pero los horarios no. Revíselos y guarde de nuevo.", "error");
+      await cargarMaestros(); pintarEmpleadas(); return abrirFormEmpleada(r.data);
+    }
     toast(e ? "Empleada actualizada." : "Empleada creada. Ahora genere su código de acceso.");
     await cargarMaestros(); pintarEmpleadas(); abrirFormEmpleada(r.data);
   } }, e ? "Guardar cambios" : "Crear empleada");
@@ -394,7 +417,7 @@ async function abrirFormEmpleada(e) {
       h("label", { class: "campo" }, "Estado", activa)),
     err,
   ];
-  if (e) partes.push(await bloqueHorarios(e));
+  partes.push(horarios.caja);
   partes.push(h("div", { class: "pie-panel" },
     h("button", { class: "btn sec", type: "button", onclick: () => { f.hidden = true; } }, "Cerrar"),
     e ? h("button", { class: "btn sec", type: "button", onclick: () => generarCodigo(e, f) }, "Generar código de acceso") : null,
@@ -404,36 +427,92 @@ async function abrirFormEmpleada(e) {
 }
 
 const DIAS = [[1, "L"], [2, "M"], [3, "X"], [4, "J"], [5, "V"], [6, "S"], [7, "D"]];
-async function bloqueHorarios(e) {
+const DIAS_PERFIL = { LS: [1, 2, 3, 4, 5, 6], LV: [1, 2, 3, 4, 5], DF: [7], SN: [1, 2, 3, 4, 5] };
+const NOMBRE_DIA = ["", "lunes", "martes", "miércoles", "jueves", "viernes", "sábado", "domingo"];
+/* Una línea por horario (p. ej. L–V 6:00–14:30 y S 6:00–12:00). Se guardan con «Guardar cambios».
+   Cambiar una línea termina la anterior ayer y crea otra desde hoy: la historia no se reescribe. */
+async function bloqueHorarios(e, ficha) {
+  const lineas = [];
+  const originales = new Map();
+  const lista = h("div", { class: "horarios-lista" });
+  const err = h("p", { class: "error", role: "alert", hidden: true });
+  const agregar = h("button", { class: "btn sec chico", type: "button", onclick: () => {
+    const { perfil, centro } = ficha();
+    const usados = new Set(lineas.flatMap((l) => l.leer().dias));
+    const libres = (DIAS_PERFIL[perfil] || []).filter((d) => !usados.has(d));
+    // El sábado suele ir aparte: la primera línea propone lunes a viernes y la segunda, lo que falta.
+    const dias = libres.length > 1 ? libres.filter((d) => d !== 6) : libres;
+    const ultima = lineas.at(-1)?.leer();
+    const l = linea({ centro_id: ultima?.centro_id || centro, dias, hora_inicio: ultima?.hora_inicio || "06:00", hora_fin: ultima?.hora_fin || "14:30" });
+    pintar(); l.el.querySelector(l.leer().centro_id ? "input[type=time]" : "select").focus();
+  } });
   const caja = h("div", { class: "horarios" }, h("h3", {}, "Centros y horarios"),
-    h("p", { class: "sub" }, "Con su horario, las marcas en ese centro salen en verde y el tiempo adicional se detecta solo. Sin horario igual puede marcar; le llega a usted en amarillo."));
-  const { data } = await sb.from("horarios_habituales").select("id,centro_id,dias,hora_inicio,hora_fin,vigente_hasta").eq("empleada_id", e.id).order("hora_inicio");
-  const hoy = hoyISO();
-  for (const x of (data || []).filter((x) => !x.vigente_hasta || x.vigente_hasta >= hoy)) {
-    caja.append(h("div", { class: "horario" },
-      h("b", {}, centroPorId(x.centro_id)?.nombre || "—"),
-      h("span", {}, DIAS.filter(([n]) => x.dias.includes(n)).map(([, l]) => l).join(" ")),
-      h("span", {}, `${x.hora_inicio.slice(0, 5)}–${x.hora_fin.slice(0, 5)}`),
-      h("button", { class: "enlace rojo chico", type: "button", onclick: async () => {
-        const ayer = new Date(Date.now() - 86400000); const f = new Intl.DateTimeFormat("en-CA", { timeZone: TZ }).format(ayer);
-        const { error } = await sb.from("horarios_habituales").update({ vigente_hasta: f }).eq("id", x.id);
-        if (error) return toast(errorTexto(error), "error");
-        toast("Horario terminado."); abrirFormEmpleada(e);
-      } }, "Terminar")));
+    h("p", { class: "sub" }, "Agregue una línea por cada horario distinto; por ejemplo, una de lunes a viernes y otra para el sábado. Sin horario igual puede marcar, pero le llega a usted en amarillo."),
+    lista, err, agregar);
+
+  function linea(x) {
+    const opciones = datos.centros.filter((c) => c.activo || c.id === x.centro_id);
+    const centro = h("select", { "aria-label": "Centro" }, h("option", { value: "" }, "Centro…"), ...opciones.map((c) => h("option", { value: c.id, selected: c.id === x.centro_id }, c.nombre)));
+    const dias = h("div", { class: "dias", role: "group", "aria-label": "Días" }, ...DIAS.map(([n, l]) => h("label", {}, h("input", { type: "checkbox", value: String(n), checked: x.dias.includes(n), "aria-label": NOMBRE_DIA[n] }), h("span", {}, l))));
+    const ini = h("input", { type: "time", value: x.hora_inicio.slice(0, 5), "aria-label": "Hora de inicio" });
+    const fin = h("input", { type: "time", value: x.hora_fin.slice(0, 5), "aria-label": "Hora de fin" });
+    const noche = h("span", { class: "noche" }, "Termina al día siguiente");
+    const l = { id: x.id, leer: () => ({ centro_id: centro.value, dias: [...dias.querySelectorAll("input:checked")].map((i) => Number(i.value)), hora_inicio: ini.value, hora_fin: fin.value }) };
+    const revisar = () => { noche.hidden = !(ini.value && fin.value && Turnos.cruzaMedianoche(ini.value, fin.value)); err.hidden = true; };
+    l.el = h("div", { class: "horario", oninput: revisar }, centro, dias, h("div", { class: "horas" }, ini, h("span", {}, "a"), fin), noche,
+      h("button", { class: "enlace rojo chico", type: "button", onclick: () => { lineas.splice(lineas.indexOf(l), 1); err.hidden = true; pintar(); agregar.focus(); } }, "Quitar"));
+    revisar();
+    lineas.push(l);
+    return l;
   }
-  const centro = h("select", { "aria-label": "Centro" }, h("option", { value: "" }, "Centro…"), ...datos.centros.filter((c) => c.activo).map((c) => h("option", { value: c.id }, c.nombre)));
-  const dias = h("div", { class: "dias" }, ...DIAS.map(([n, l]) => h("label", {}, h("input", { type: "checkbox", value: String(n), checked: n <= 5 }), h("span", {}, l))));
-  const ini = h("input", { type: "time", value: "06:00", "aria-label": "Hora de inicio" });
-  const fin = h("input", { type: "time", value: "14:30", "aria-label": "Hora de fin" });
-  caja.append(h("div", { class: "horario" }, centro, dias, ini, fin,
-    h("button", { class: "btn chico", type: "button", onclick: async () => {
-      const d = [...dias.querySelectorAll("input:checked")].map((i) => Number(i.value));
-      if (!centro.value || !d.length) return toast("Elija el centro y al menos un día.", "error");
-      const { error } = await sb.from("horarios_habituales").insert({ empleada_id: e.id, centro_id: centro.value, dias: d, hora_inicio: ini.value, hora_fin: fin.value });
-      if (error) return toast(errorTexto(error), "error");
-      toast("Horario agregado."); abrirFormEmpleada(e);
-    } }, "Agregar horario")));
-  return caja;
+  function pintar() {
+    for (const el of [...lista.children]) if (!lineas.some((l) => l.el === el)) el.remove();
+    for (const l of lineas) if (!l.el.isConnected || l.el.parentNode !== lista) lista.append(l.el);
+    agregar.textContent = lineas.length ? "Agregar otro horario" : "Agregar horario";
+  }
+  const clave = (x) => JSON.stringify([x.centro_id, [...x.dias].sort(), x.hora_inicio.slice(0, 5), x.hora_fin.slice(0, 5)]);
+
+  if (e) {
+    const { data, error } = await sb.from("horarios_habituales").select("id,centro_id,dias,hora_inicio,hora_fin,vigente_hasta").eq("empleada_id", e.id).order("hora_inicio");
+    if (error) {
+      caja.replaceChildren(h("h3", {}, "Centros y horarios"), h("p", { class: "error" }, "No se pudieron cargar los horarios. Cierre la ficha y ábrala de nuevo."));
+      return { caja, validar: () => true, guardar: async () => null };
+    }
+    const hoy = hoyISO();
+    const vigentes = data.filter((x) => !x.vigente_hasta || x.vigente_hasta >= hoy).sort((a, b) => Math.min(...a.dias) - Math.min(...b.dias));
+    for (const x of vigentes) { originales.set(x.id, clave(x)); linea(x); }
+  }
+  pintar();
+
+  function validar() {
+    const falla = (t) => { err.textContent = t; err.hidden = false; err.scrollIntoView({ block: "nearest" }); return false; };
+    const vistos = new Set();
+    for (const l of lineas) {
+      const x = l.leer();
+      if (!x.centro_id || !x.dias.length) return falla("Cada horario necesita un centro y al menos un día.");
+      if (!x.hora_inicio || !x.hora_fin || x.hora_inicio === x.hora_fin) return falla("Cada horario necesita una hora de inicio y una de fin distintas.");
+      for (const d of x.dias) {
+        const k = `${x.centro_id}|${d}`;
+        if (vistos.has(k)) return falla(`El ${NOMBRE_DIA[d]} está en dos horarios de ${centroPorId(x.centro_id)?.nombre || "ese centro"}. Déjelo en uno solo.`);
+        vistos.add(k);
+      }
+    }
+    return true;
+  }
+  async function guardar(empleadaId) {
+    const iguales = new Set(lineas.filter((l) => l.id && originales.get(l.id) === clave(l.leer())).map((l) => l.id));
+    const nuevas = lineas.filter((l) => !iguales.has(l.id)).map((l) => ({ empleada_id: empleadaId, ...l.leer(), vigente_desde: hoyISO() }));
+    const terminar = [...originales.keys()].filter((id) => !iguales.has(id));
+    // Primero lo nuevo: si falla, los horarios anteriores siguen vigentes.
+    if (nuevas.length) { const { error } = await sb.from("horarios_habituales").insert(nuevas); if (error) return error; }
+    if (terminar.length) {
+      const ayer = new Intl.DateTimeFormat("en-CA", { timeZone: TZ }).format(new Date(Date.now() - 86400000));
+      const { error } = await sb.from("horarios_habituales").update({ vigente_hasta: ayer }).in("id", terminar);
+      if (error) return error;
+    }
+    return null;
+  }
+  return { caja, validar, guardar };
 }
 
 /* ───────── Centros ───────── */

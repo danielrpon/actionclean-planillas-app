@@ -3,7 +3,7 @@
    cámara solo con gesto del usuario (iOS), nunca innerHTML con datos (solo textContent). */
 "use strict";
 
-const VERSION = "v0.2.1";
+const VERSION = "v0.3.1";
 const ENTORNOS = {
   staging: {
     nombre: "Pruebas",
@@ -22,7 +22,7 @@ const esNum = (v) => typeof v === "number" && Number.isFinite(v);
 
 let sb = null;
 const estado = {
-  empleada: null, centros: [], horariosHoy: [], jornada: null,
+  empleada: null, centros: [], horariosHoy: [], jornada: null, horarioJornada: null,
   pos: null, gpsError: null, watchId: null,
   centroElegido: undefined, // undefined = sugerido; null = «mi centro no aparece»; objeto = elegido
   tipo: "entrada", selfiePath: null, horaDeclarada: null, stream: null, tick: null,
@@ -107,13 +107,16 @@ async function iniciar() {
   else mostrar(ced ? "p-entrar" : "p-activar");
 }
 
+const esDeAyer = (j) => j.fecha < fechaISO(new Date());
+
 async function cargarEstado() {
   mostrar("p-cargando");
   $("pie-salir").hidden = false;
-  const [r1, r2, r3] = await Promise.all([
+  const [r1, r2, r3, r4] = await Promise.all([
     sb.rpc("mi_estado"),
     sb.from("centros").select("id,nombre,lat,lng,radio_m").eq("activo", true).order("nombre"),
     sb.rpc("mis_horarios_hoy"),
+    sb.from("horarios_habituales").select("empleada_id,centro_id,dias,hora_inicio,hora_fin,vigente_desde,vigente_hasta"),
   ]);
   if (r1.error) { await salirConMensaje("Su sesión venció. Entre de nuevo."); return; }
   estado.empleada = r1.data && r1.data.empleada;
@@ -123,8 +126,10 @@ async function cargarEstado() {
   if (!estado.empleada) { mostrar("p-noempleada"); return; }
   iniciarGPS();
   if (estado.jornada) {
-    const hoy = fechaISO(new Date());
-    if (estado.jornada.fecha < hoy) return mostrarOlvidada();
+    // Turno nocturno: entró ayer y sale hoy. Solo es «olvidada» si ya pasó el tiempo razonable de su turno.
+    const j = estado.jornada;
+    estado.horarioJornada = Turnos.horarioDe(r4.data, estado.empleada.id, j.centro_id, j.fecha);
+    if (esDeAyer(j) && !Turnos.enCurso(j.fecha, j.entrada, estado.horarioJornada)) return mostrarOlvidada();
     return mostrarJornada();
   }
   mostrarInicio();
@@ -424,7 +429,7 @@ async function enviarMarca(blob, motivo, horaDeclarada) {
     const m = mensajeDe(e);
     estado.horaDeclarada = null;
     if (estado.jornada) {
-      if (estado.jornada.fecha < fechaISO(new Date())) mostrarOlvidada(); else await mostrarJornada();
+      if (horaDeclarada) mostrarOlvidada(); else await mostrarJornada();
     } else mostrarInicio();
     mostrarAvisoTemporal(m);
   }
@@ -495,8 +500,9 @@ async function mostrarJornada() {
   const c = estado.centros.find((x) => x.id === j.centro_id);
   $("j-centro").textContent = c ? c.nombre : "Centro no registrado";
   const entrada = new Date(j.entrada);
-  $("j-desde").textContent = `Desde las ${horaTexto(entrada)}`;
-  const h = estado.horariosHoy.find((x) => x.centro_id === j.centro_id);
+  $("j-desde").textContent = `Desde las ${horaTexto(entrada)}${esDeAyer(j) ? ` del ${fechaLarga(entrada).toLowerCase()}` : ""}`;
+  $("j-olvido").hidden = !esDeAyer(j);
+  const h = estado.horarioJornada;
   $("j-horario").hidden = !h; $("j-barra").hidden = !h;
   if (h) $("j-horario").textContent = `Su horario aquí: ${horaDe(h.hora_inicio)} – ${horaDe(h.hora_fin)}`;
   const pintar = () => {
@@ -518,11 +524,10 @@ async function mostrarJornada() {
 
 /* ───────── Tiempo adicional ───────── */
 function mostrarAdicional() {
-  const h = estado.horariosHoy.find((x) => x.centro_id === estado.jornada?.centro_id);
+  const h = estado.horarioJornada;
   if (h) {
-    const ahora = new Intl.DateTimeFormat("en-GB", { timeZone: TZ, hour: "2-digit", minute: "2-digit", hour12: false }).format(new Date());
-    const [ha, ma] = ahora.split(":").map(Number), [hf, mf] = h.hora_fin.split(":").map(Number);
-    const extra = (ha * 60 + ma) - (hf * 60 + mf);
+    const salida = estado.horaDeclarada ? new Date(estado.horaDeclarada) : new Date();
+    const extra = Math.floor((salida - Turnos.finDe(estado.jornada.fecha, h)) / 60000);
     $("d-titulo").textContent = extra > 0 ? `Salió ${extra >= 60 ? Math.floor(extra / 60) + " h " : ""}${extra % 60} min después de su horario` : "Salió después de su horario";
     $("d-sub").textContent = `Su horario termina a las ${horaDe(h.hora_fin)} ¿Por qué se quedó?`;
   }
@@ -554,21 +559,32 @@ function mostrarOlvidada() {
     for (let i = 1; i <= 12; i++) sh.add(new Option(String(i), String(i)));
     for (let i = 0; i < 60; i += 5) sm.add(new Option(String(i).padStart(2, "0"), String(i)));
   }
-  const h = estado.horariosHoy.find((x) => x.centro_id === j.centro_id);
+  const h = estado.horarioJornada;
   const [hf, mf] = h ? h.hora_fin.split(":").map(Number) : [14, 30];
   sh.value = String(((hf + 11) % 12) + 1); sm.value = String(mf - (mf % 5)); $("o-ampm").value = hf >= 12 ? "pm" : "am";
   error("o-error");
+  pintarDiaOlvidada();
   estado.tipo = "salida";
   mostrar("p-olvidada");
 }
-$("f-olvidada").addEventListener("submit", async (ev) => {
-  ev.preventDefault();
+function leerOlvidada() {
   let h = Number($("o-hora").value) % 12;
   if ($("o-ampm").value === "pm") h += 12;
-  const m = Number($("o-min").value);
-  const iso = `${estado.jornada.fecha}T${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}:00-05:00`;
-  if (new Date(iso) <= new Date(estado.jornada.entrada)) return error("o-error", "La salida debe ser después de la entrada.");
-  await enviarMarca(null, null, iso);
+  const hora = `${String(h).padStart(2, "0")}:${String(Number($("o-min").value)).padStart(2, "0")}`;
+  return Turnos.salidaDeclarada(estado.jornada.fecha, hora, estado.jornada.entrada);
+}
+function pintarDiaOlvidada() {
+  const { salida } = leerOlvidada();
+  $("o-dia").textContent = `Salida: ${fechaLarga(salida).toLowerCase()}, ${horaTexto(salida)}`;
+}
+["o-hora", "o-min", "o-ampm"].forEach((id) => $(id).addEventListener("change", () => { error("o-error"); pintarDiaOlvidada(); }));
+$("o-sigo").addEventListener("click", () => mostrarJornada());
+$("j-olvido").addEventListener("click", () => mostrarOlvidada());
+$("f-olvidada").addEventListener("submit", async (ev) => {
+  ev.preventDefault();
+  const { salida, error: aviso } = leerOlvidada();
+  if (aviso) return error("o-error", aviso);
+  await enviarMarca(null, null, salida.toISOString());
 });
 
 window.addEventListener("pageshow", (e) => { if (e.persisted && sb) cargarEstado(); });

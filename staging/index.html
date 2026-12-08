@@ -147,6 +147,7 @@
       <button class="btn sec" id="j-singps-si" type="button">Marcar sin ubicación</button>
     </div>
     <button class="btn" id="j-marcar" type="button"><svg aria-hidden="true"><use href="#i-salida"/></svg><span>Marcar salida</span></button>
+    <button class="enlace" id="j-olvido" type="button" hidden>Ya había salido y no marqué</button>
   </section>
 
   <!-- 1.7 Tiempo adicional -->
@@ -181,10 +182,12 @@
         <select id="o-min" aria-label="Minutos"></select>
         <select id="o-ampm" aria-label="a. m. o p. m."><option value="am">a. m.</option><option value="pm" selected>p. m.</option></select>
       </div>
+      <p class="sub" id="o-dia" aria-live="polite"></p>
       <div class="aviso rev"><svg aria-hidden="true"><use href="#i-rev"/></svg><span>Quedará como <b>hora declarada</b>, sin foto. El cliente la revisará.</span></div>
       <p class="error" id="o-error" role="alert" hidden></p>
       <div class="espacio"></div>
       <button class="btn" type="submit">Guardar y seguir</button>
+      <button class="enlace" id="o-sigo" type="button">Apenas voy a salir: marcar ahora</button>
     </form>
   </section>
 
@@ -213,6 +216,7 @@
 </svg>
 
 <script src="vendor/supabase.js"></script>
+<script src="turnos.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

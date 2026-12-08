@@ -136,7 +136,14 @@ input:focus,select:focus,textarea:focus{outline:none;border-color:var(--azul);bo
 .panel .pie-panel{display:flex;gap:10px;justify-content:flex-end;margin-top:18px;flex-wrap:wrap}
 .horarios{margin-top:18px;border-top:1px solid var(--linea);padding-top:16px}
 .horarios h3{font-size:15px;margin-bottom:10px}
-.horario{display:flex;gap:10px;align-items:center;flex-wrap:wrap;padding:8px 0;border-bottom:1px solid var(--linea)}
+.horarios .sub{max-width:75ch}
+.horarios-lista{margin:8px 0 14px}
+.horario{display:flex;gap:10px 14px;align-items:center;flex-wrap:wrap;padding:10px 0;border-bottom:1px solid var(--linea)}
+.horario select{width:200px;max-width:100%}
+.horario .horas{display:flex;align-items:center;gap:8px;color:var(--suave)}
+.horario .noche,.dia-salida{font-size:13px;font-weight:600;color:var(--azul-osc)}
+.horario .enlace{margin-left:auto;min-height:38px}
+.horarios .error{margin-bottom:12px}
 .dias{display:flex;gap:4px;flex-wrap:wrap}
 .dias label{display:inline-flex}
 .dias input{position:absolute;opacity:0;width:1px;height:1px}
