@@ -72,3 +72,7 @@ dl.sol + dl.sol{margin-top:16px;padding-top:16px;border-top:1px solid var(--line
 a.btn{text-decoration:none}
 .lado .enlaces{flex-direction:column;align-items:stretch}
 .lado .enlaces .btn{justify-content:flex-start}
+.enlaces-cab{margin:-6px 0 18px}
+.enlaces-fila{white-space:nowrap}
+.enlaces-fila a + a{margin-left:12px}
+@media (max-width:760px){.tabla.clic td.enlaces-fila{grid-column:1 / -1}}
