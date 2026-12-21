@@ -70,3 +70,5 @@ dl.sol + dl.sol{margin-top:16px;padding-top:16px;border-top:1px solid var(--line
 }
 @media (prefers-reduced-motion:reduce){.filtro,.tabla.clic tbody tr{transition:none}}
 a.btn{text-decoration:none}
+.lado .enlaces{flex-direction:column;align-items:stretch}
+.lado .enlaces .btn{justify-content:flex-start}

@@ -4,7 +4,7 @@
    Nunca innerHTML con datos: el DOM se arma con h(). */
 "use strict";
 
-const VERSION = "c0.1.0";
+const VERSION = "c0.2.0";
 const ENTORNOS = {
   staging: { nombre: "Pruebas", url: "https://yunevkubrndtccgocwfg.supabase.co", llave: "sb_publishable_zkDa9TL99nHBMzTDPW4FRA_m7fEx2cq" },
   produccion: null,
@@ -45,6 +45,8 @@ const diasDesde = (d) => d ? Math.round((Date.parse(diaBog(Date.now())) - Date.p
 const hace = (n) => n == null ? "" : n <= 0 ? "hoy" : n === 1 ? "ayer" : `hace ${n} días`;
 const pesos = (v) => v == null ? "—" : new Intl.NumberFormat("es-CO", { style: "currency", currency: "COP", maximumFractionDigits: 0 }).format(v);
 const norm = (s) => String(s || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+// Solo https: la base ya filtra dominios (url_segura); aquí se vuelve a exigir por si acaso.
+const enlace = (url, texto, clase = "btn sec chico") => url && /^https:\/\//.test(url) ? h("a", { class: clase, href: url, target: "_blank", rel: "noopener noreferrer", onclick: (ev) => ev.stopPropagation() }, texto) : null;
 function chip(e, texto) { return h("span", { class: "estado", dataset: { e } }, texto); }
 function toast(texto, tipo) {
   const t = $("toast"); t.textContent = texto; t.dataset.tipo = tipo || ""; t.hidden = false;
@@ -194,7 +196,7 @@ function filaLead(l) {
     h("td", {}, h("a", { href: "#lead=" + l.id, class: "nombre", onclick: (ev) => ev.stopPropagation() }, nombreDe(l)), h("small", {}, l.empresa || s?.empresa || "")),
     h("td", {}, l.servicio || "—", h("small", {}, l.zona || "")),
     h("td", { class: "h" }, fDia(l.primer_mensaje), h("small", {}, hace(diasDesde(l.primer_mensaje)))),
-    h("td", { class: "h" }, s ? [s.cot || s.sol, h("small", {}, ss.length > 1 ? `${ss.length} solicitudes` : pesos(s.total))] : h("span", { class: "tenue" }, "—")),
+    h("td", { class: "h" }, s ? [s.cot || s.sol, h("small", {}, ss.length > 1 ? `${ss.length} solicitudes` : pesos(s.total))] : (enlace(l.link_solicitud, "Abrir formulario", "enlace chico") || h("span", { class: "tenue" }, "—"))),
     h("td", {}, chip(sig.e, sig.t), sig.d != null && sig.e !== "abierta" && h("small", {}, sig.t.startsWith("Seguimiento") ? `cotizada ${hace(sig.d)}` : `llegó ${hace(sig.d)}`)));
 }
 
@@ -222,7 +224,8 @@ function vLead(id) {
     acciones.append(h("p", { class: "nota" + (l.estado === "ganado" ? " ok" : " mal") }, l.estado === "ganado" ? `Ganado el ${fDia(l.estado_at)}.` : `Perdido el ${fDia(l.estado_at)}: ${l.motivo_perdida}.`),
       h("div", { class: "fila" }, h("button", { class: "btn sec chico", type: "button", onclick: (ev) => marcar("abierto", null, ev.currentTarget) }, "Reabrir")));
   }
-  const wa = l.celular ? h("a", { class: "btn sec chico", href: `https://wa.me/57${l.celular}`, target: "_blank", rel: "noopener noreferrer" }, "Abrir en WhatsApp") : null;
+  const wa = enlace(l.link_whatsapp, "Conversación de WhatsApp") || (l.celular ? enlace(`https://wa.me/57${l.celular}`, "Abrir en WhatsApp") : null);
+  const enlaces = [enlace(l.link_solicitud, "Formulario de solicitud"), wa, enlace(l.link_archivos, "Archivos del cliente")].filter(Boolean);
   const historial = h("ol", { class: "historial" }, h("li", {}, h("span", { class: "tenue" }, "Cargando…")));
   sb.from("lead_eventos").select("tipo,detalle,at").eq("lead_id", l.id).order("at", { ascending: false }).then(({ data, error }) => {
     if (error) { historial.replaceChildren(h("li", {}, "No se pudo cargar el historial.")); return; }
@@ -243,13 +246,14 @@ function vLead(id) {
             dato("Contacto", s.contacto), dato("Empresa", s.empresa), dato("Ciudad", s.ciudad), dato("Servicio", s.tipo_servicio), dato("Dirección", s.direccion),
             dato("Visita técnica", s.requiere_visita == null ? null : s.requiere_visita ? "Sí" : "No"), dato("Inicio tentativo", s.inicio_tentativo && fDia(s.inicio_tentativo + "T12:00:00-05:00")),
             dato("Personal", s.empleados && `${s.empleados} ${s.empleados === 1 ? "persona" : "personas"}${s.dias ? ` · ${s.dias} ${s.dias === 1 ? "día" : "días"}` : ""}`), dato("Total", s.total != null && pesos(s.total))))
-            : h("p", { class: "detalle" }, "Todavía no hay una solicitud con este celular en 00 Cotizaciones.")),
+            : [h("p", { class: "detalle" }, "Todavía no hay una solicitud con este celular en 00 Cotizaciones."),
+               l.link_solicitud && h("div", { class: "fila" }, enlace(l.link_solicitud, "Abrir el formulario que envió Beto"))]),
         h("section", { class: "panel" }, h("h2", {}, "Historial"), historial)),
       h("aside", { class: "lado" }, h("h2", {}, "Lo que registró Beto"),
         h("dl", {}, dato("Clasificación", CATEGORIAS[l.categoria] || l.categoria), dato("Celular", l.celular), dato("Servicio", l.servicio), dato("Zona", l.zona), dato("Tamaño", l.magnitud),
           dato("Primer mensaje", fDiaHora(l.primer_mensaje)), dato("Último mensaje", fDiaHora(l.ultimo_mensaje)), dato("Aviso al asesor", l.aviso_at && fDiaHora(l.aviso_at)), dato("Código del lead", l.codigo_beto),
           dato("Último texto", l.ultimo_texto)),
-        wa && h("div", { class: "fila" }, wa))),
+        enlaces.length ? h("div", { class: "fila enlaces" }, enlaces) : null)),
   ];
 }
 function textoEvento(e) {
