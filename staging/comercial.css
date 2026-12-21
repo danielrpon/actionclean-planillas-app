@@ -1,0 +1,72 @@
+/* Comercial: extiende admin.css (mismo mundo visual del panel). Solo lo que el panel no tiene. */
+
+/* Ingreso por enlace */
+.ayuda-login{color:var(--suave);font-size:13.5px;margin-top:8px}
+.enviado{background:#E8F3FB;color:#124A74;border-radius:12px;padding:14px 16px;display:flex;flex-direction:column;gap:6px;align-items:flex-start}
+.enviado b{color:var(--tinta);font-size:16px}
+.enviado span{font-weight:700;overflow-wrap:anywhere}
+
+/* Barra de filtros */
+.barra{display:flex;justify-content:space-between;align-items:center;gap:12px 16px;flex-wrap:wrap;margin-bottom:14px}
+.barra-der{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.barra-der input[type=search]{width:280px;max-width:100%}
+.filtros{display:flex;gap:6px;flex-wrap:wrap}
+.filtro{display:inline-flex;align-items:center;gap:8px;min-height:38px;padding:0 14px;border:0;border-radius:999px;background:var(--papel);box-shadow:inset 0 0 0 1.5px #CDD1DD;font:inherit;font-size:14px;font-weight:600;color:#33354A;cursor:pointer;transition:background-color 150ms ease,color 150ms ease,box-shadow 150ms ease}
+.filtro b{font-size:12.5px;font-variant-numeric:tabular-nums;color:var(--suave);font-weight:700}
+.filtro[aria-pressed=true]{background:var(--azul);color:#fff;box-shadow:none}
+.filtro[aria-pressed=true] b{color:#D6E8F6}
+@media (hover:hover) and (pointer:fine){.filtro[aria-pressed=false]:hover{background:#EEF1F6}}
+.resumen{color:var(--suave);font-variant-numeric:tabular-nums}
+.resumen b{color:var(--tinta)}
+
+/* Tabla con filas que abren la ficha */
+.tabla.clic tbody tr{cursor:pointer;transition:background-color 120ms ease}
+@media (hover:hover) and (pointer:fine){.tabla.clic tbody tr:hover{background:#F6F9FC}}
+.tabla .nombre{color:var(--tinta);font-weight:700;text-decoration:none}
+.tabla .nombre:hover{text-decoration:underline;text-underline-offset:3px}
+.tabla td > .estado + small{margin-top:4px}
+.tabla a{color:var(--azul);font-weight:600;text-underline-offset:3px}
+.tenue{color:#8A8DA3}
+.estado[data-e=gris]{background:#EEF0F4;color:#4A4D63;white-space:normal}
+.estado[data-e=gris]::before{border-radius:2px;background:currentColor;width:8px;height:8px}
+
+/* Ficha del lead */
+.miga{margin-bottom:10px;font-size:14px}
+.miga a{color:var(--azul);font-weight:600;text-decoration:none}
+.miga a:hover{text-decoration:underline;text-underline-offset:3px}
+.ficha{display:grid;grid-template-columns:minmax(0,1fr) 320px;gap:18px;align-items:start}
+.lado{background:var(--papel);border-radius:14px;box-shadow:0 1px 2px rgba(27,26,46,.06);padding:20px;position:sticky;top:18px}
+.lado h2{font-size:15px;margin-bottom:12px}
+dl{display:grid;gap:10px}
+dl div{display:grid;gap:1px}
+dt{font-size:12.5px;color:var(--suave);font-weight:700}
+dd{margin:0;overflow-wrap:anywhere}
+.lado .fila{margin-top:16px}
+dl.sol{grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px 18px}
+dl.sol + dl.sol{margin-top:16px;padding-top:16px;border-top:1px solid var(--linea)}
+.trabajo{display:flex;flex-direction:column;gap:12px}
+.fila{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.perder{display:inline-flex;gap:8px;flex-wrap:wrap;margin-left:auto}
+.perder select{min-height:38px}
+.detalle{color:#33354A;max-width:65ch}
+.nota{border-radius:10px;padding:10px 14px;background:#E8F1F9;color:var(--azul-osc);font-weight:600}
+.nota.ok{background:var(--ok-bg);color:var(--ok)}
+.nota.mal{background:var(--mal-bg);color:var(--mal)}
+.historial{list-style:none;padding:0;display:grid;gap:10px}
+.historial li{display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;padding-bottom:10px;border-bottom:1px solid var(--linea)}
+.historial li:last-child{border-bottom:0;padding-bottom:0}
+.historial small{color:var(--suave);font-variant-numeric:tabular-nums}
+
+@media (max-width:980px){.ficha{grid-template-columns:minmax(0,1fr)}.lado{position:static}}
+@media (max-width:760px){
+  .barra-der,.barra-der input[type=search]{width:100%}
+  .barra-der select{flex:1}
+  .perder{margin-left:0}
+  .tabla.clic thead{display:none}
+  .tabla.clic tbody tr{display:grid;grid-template-columns:1fr auto;gap:4px 12px;padding:12px 6px;border-bottom:1px solid var(--linea)}
+  .tabla.clic td{padding:0;border:0}
+  .tabla.clic td:nth-child(2),.tabla.clic td:nth-child(4){display:none}
+  .tabla.clic td:nth-child(5){grid-column:1 / -1}
+}
+@media (prefers-reduced-motion:reduce){.filtro,.tabla.clic tbody tr{transition:none}}
+a.btn{text-decoration:none}
