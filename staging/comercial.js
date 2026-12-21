@@ -4,7 +4,7 @@
    Nunca innerHTML con datos: el DOM se arma con h(). */
 "use strict";
 
-const VERSION = "c0.3.0";
+const VERSION = "c0.3.1";
 const ENTORNOS = {
   staging: { nombre: "Pruebas", url: "https://yunevkubrndtccgocwfg.supabase.co", llave: "sb_publishable_zkDa9TL99nHBMzTDPW4FRA_m7fEx2cq" },
   produccion: null,
@@ -63,7 +63,8 @@ function siguiente(l) {
   if (l.estado === "perdido") return { e: "gris", t: "Perdido: " + l.motivo_perdida };
   if (l.categoria !== "cliente_calificado") return { e: "gris", t: CATEGORIAS[l.categoria] || l.categoria };
   const ss = datos.solsDe.get(l.id) || [];
-  if (!ss.length) { const d = diasDesde(l.primer_mensaje); return { e: d >= 1 ? "rojo" : "amarillo", t: "Pedir la solicitud", d }; }
+  // Cuenta desde que Beto lo calificó y avisó al asesor (ahí Comercial puede actuar); sin aviso, desde el primer mensaje.
+  if (!ss.length) { const d = diasDesde(l.aviso_at || l.primer_mensaje); return { e: d >= 1 ? "rojo" : "amarillo", t: "Pedir la solicitud", d, desdeAviso: !!l.aviso_at }; }
   const conCot = ss.filter((s) => s.cot);
   if (!conCot.length) return { e: "amarillo", t: "Enviar la cotización" };
   const ult = conCot.map((s) => s.cot_creada || s.recibida).filter(Boolean).sort().pop();
@@ -197,7 +198,7 @@ function filaLead(l) {
     h("td", {}, l.servicio || "—", h("small", {}, l.zona || "")),
     h("td", { class: "h" }, fDia(l.primer_mensaje), h("small", {}, hace(diasDesde(l.primer_mensaje)))),
     h("td", { class: "h" }, s ? [s.cot || s.sol, h("small", {}, ss.length > 1 ? `${ss.length} solicitudes` : pesos(s.total))] : h("span", { class: "tenue" }, "—")),
-    h("td", {}, chip(sig.e, sig.t), sig.d != null && sig.e !== "abierta" && h("small", {}, sig.t.startsWith("Seguimiento") ? `cotizada ${hace(sig.d)}` : `llegó ${hace(sig.d)}`)),
+    h("td", {}, chip(sig.e, sig.t), sig.d != null && sig.e !== "abierta" && h("small", {}, sig.t.startsWith("Seguimiento") ? `cotizada ${hace(sig.d)}` : `${sig.desdeAviso ? "calificado" : "llegó"} ${hace(sig.d)}`)),
     h("td", { class: "enlaces-fila" }, enlace(urlWhatsapp(l), "WhatsApp", "enlace chico"), enlace(l.link_solicitud, "Formulario", "enlace chico")));
 }
 // WhatsApp: el enlace de Beto (abre el chat con los datos del cliente, como en la bitácora); si no hay, el número.
@@ -230,8 +231,11 @@ function vLead(id) {
   }
   const conDatos = l.link_whatsapp && /\/l\/[A-Za-z0-9]+\/c$/.test(l.link_whatsapp);
   const enlaces = [enlace(urlWhatsapp(l), conDatos ? "Hablar por WhatsApp" : "Abrir WhatsApp", "btn chico"),
-    enlace(l.link_solicitud, "Formulario prellenado", "btn sec chico"), enlace(l.link_archivos, "Archivos del cliente", "btn sec chico")].filter(Boolean);
-  const sinEnlaces = !enlaces.length ? h("p", { class: "detalle" }, "Esta conversación no dejó enlaces: escribió sin número y antes de que Beto generara el formulario.") : null;
+    enlace(l.link_solicitud, "Formulario prellenado", "btn sec chico"),
+    // Siempre visible: inactivo hasta que el cliente mande fotos o videos y Beto los guarde en su carpeta de Drive.
+    enlace(l.link_archivos, "Archivos del cliente", "btn sec chico")
+      || h("button", { class: "btn sec chico", type: "button", disabled: true, title: "El cliente todavía no ha enviado fotos ni videos" }, "Archivos del cliente")].filter(Boolean);
+  const sinEnlaces = !enlaces.some((e) => e.tagName === "A") ? h("p", { class: "detalle" }, "Esta conversación no dejó enlaces: escribió sin número y antes de que Beto generara el formulario.") : null;
   const historial = h("ol", { class: "historial" }, h("li", {}, h("span", { class: "tenue" }, "Cargando…")));
   sb.from("lead_eventos").select("tipo,detalle,at").eq("lead_id", l.id).order("at", { ascending: false }).then(({ data, error }) => {
     if (error) { historial.replaceChildren(h("li", {}, "No se pudo cargar el historial.")); return; }
