@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex, nofollow">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; media-src 'self' blob: mediastream:; connect-src 'none'; base-uri 'none'; form-action 'none'">
+<title>Prueba de cámara y ubicación · Action Clean</title>
+<link rel="icon" href="icono.png">
+<link rel="stylesheet" href="estilos.css">
+<link rel="stylesheet" href="prueba-captura.css">
+</head>
+<body>
+<div class="tira" role="presentation"></div>
+<main>
+  <section class="pantalla">
+    <img class="logo" src="logo-compacto.png" alt="Action Clean">
+    <h1>Prueba de cámara y ubicación</h1>
+    <p class="sub">No guarda ni envía nada. La foto se queda en este celular y se borra al cerrar.</p>
+    <div class="visor" id="visor" hidden><video id="video" playsinline muted autoplay></video><canvas id="foto" hidden></canvas></div>
+    <button class="btn" id="activar" type="button">Activar cámara y ubicación</button>
+    <button class="btn" id="tomar" type="button" hidden>Tomar selfie</button>
+    <div id="resultado" class="resultado" role="status" aria-live="polite" hidden></div>
+    <button class="btn sec" id="repetir" type="button" hidden>Repetir la prueba</button>
+  </section>
+</main>
+<script src="prueba-captura.js"></script>
+</body>
+</html>
