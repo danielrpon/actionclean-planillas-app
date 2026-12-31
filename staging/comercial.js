@@ -106,7 +106,8 @@ function vLeads() {
       : h("div", { class: "vacio" }, h("b", {}, q ? "Sin resultados" : "Nada en esta etapa"), q ? "Pruebe con otra palabra o amplíe el periodo." : "Amplíe el periodo para ver conversaciones más antiguas.")),
   ];
 }
-function nombreDe(l) { return l.nombre || (l.celular ? `Celular ${l.celular.slice(0, 3)} ${l.celular.slice(3, 6)} ${l.celular.slice(6)}` : "Sin nombre"); }
+// Un nombre de WhatsApp sin letras ("." o un emoji) no identifica a nadie: mejor el celular.
+function nombreDe(l) { return (/\p{L}/u.test(l.nombre || "") && l.nombre) || (l.celular ? `Celular ${l.celular.slice(0, 3)} ${l.celular.slice(3, 6)} ${l.celular.slice(6)}` : "Sin nombre"); }
 function filaLead(l) {
   const ss = datos.solsDe.get(l.id) || [], s = ss[0], sig = l._sig;
   const ir = () => { location.hash = "lead=" + l.id; };
