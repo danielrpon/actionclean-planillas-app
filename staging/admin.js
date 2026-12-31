@@ -190,7 +190,7 @@ const otroDia = (ent, sal) => ent && sal && fmtDia(horaEfectiva(ent)) !== fmtDia
 async function pintarPendientes() {
   const lista = $("pend-lista");
   const { data: js, error } = await sb.from("jornadas")
-    .select("id,empleada_id,centro_id,fecha,estado,validacion,pendiente_paula,minutos_adicionales,motivo_adicional,marcas(id,tipo,registrada_en,hora_declarada,declarada,lat,lng,precision_m,distancia_m,selfie_path,validacion)")
+    .select("id,empleada_id,centro_id,fecha,estado,validacion,pendiente_paula,minutos_adicionales,motivo_adicional,marcas(id,tipo,registrada_en,hora_declarada,declarada,lat,lng,precision_m,distancia_m,selfie_path,validacion,wa_evidencias(foto_origen))")
     .is("revisada_en", null).order("creado_en", { ascending: false }).limit(200);
   if (error) { if (await revisarSesion()) lista.replaceChildren(h("p", { class: "vacio" }, "No se pudieron cargar los pendientes. Toque «Actualizar».")); return; }
   const pend = (js || []).filter((j) => j.validacion !== "verde" || sinSalida(j));
@@ -212,6 +212,12 @@ function filaBloqueada(e) {
   return cont;
 }
 
+const porWhatsApp = (j) => j.marcas.some((m) => m.wa_evidencias);
+function origenDe(j) {
+  const fotos = j.marcas.map((m) => m.wa_evidencias?.foto_origen).filter(Boolean);
+  if (!fotos.length) return null;
+  return "WhatsApp · " + (fotos.every((f) => f === "camara") ? "selfie tomada en vivo" : fotos.every((f) => f === "chat") ? "foto enviada por el chat" : "una selfie en vivo y una foto por el chat");
+}
 function filaPendiente(j) {
   const e = empleadaPorId(j.empleada_id);
   const c = centroPorId(j.centro_id);
@@ -222,6 +228,7 @@ function filaPendiente(j) {
   let tipo = j.validacion, etiqueta, explica;
   const conGps = [ent, sal].find((m) => m && esNum(m.lat));
   if (abiertaVieja) { tipo = "abierta"; etiqueta = "Sin salida"; explica = `No marcó la salida el ${fmtDia(j.fecha + "T12:00:00-05:00")}. Ciérrela con la hora que confirme con ella o con el cliente.`; }
+  else if (!c && porWhatsApp(j)) { etiqueta = "Sin centro"; explica = conGps ? "No había un centro cerca. Tiene ubicación:" : "No había un centro cerca, sin ubicación."; }
   else if (!c) { etiqueta = "Sin centro"; explica = conGps ? "Marcó «Mi centro no aparece». Tiene ubicación:" : "Marcó «Mi centro no aparece», sin ubicación."; }
   else if (!esNum(c.lat)) { etiqueta = "Centro sin ubicación"; explica = `${c.nombre} aún no tiene coordenadas.${conGps ? " Puede usar la ubicación de esta marca para el centro." : ""}`; }
   else {
@@ -243,7 +250,7 @@ function filaPendiente(j) {
     estadoChip(tipo, etiqueta),
     h("div", { class: "quien" }, h("b", {}, e ? e.nombre : "—"),
       h("small", {}, `${fmtDia(horaEfectiva(ent) || j.fecha)} · ${fmtHora(horaEfectiva(ent))} – ${sal ? fmtHora(horaEfectiva(sal)) + (otroDia(ent, sal) ? ` (${fmtDia(horaEfectiva(sal))})` : "") : "…"}`),
-      h("small", {}, c ? c.nombre : "Sin centro")),
+      h("small", {}, c ? c.nombre : "Sin centro"), origenDe(j) ? h("small", {}, origenDe(j)) : null),
     h("div", { class: "por" }, explica, conGps ? [" ", mapa(conGps.lat, conGps.lng), "."] : null),
   );
   const fotos = h("div", { class: "fotos" }); fotos.hidden = true;
@@ -320,14 +327,14 @@ $("j-sig").addEventListener("click", () => moverDia(1));
 async function pintarJornadas() {
   const cuerpo = $("j-cuerpo");
   const { data, error } = await sb.from("jornadas")
-    .select("id,empleada_id,centro_id,fecha,estado,validacion,minutos_adicionales,motivo_adicional,nota_revision,revisada_en,marcas(tipo,registrada_en,hora_declarada,declarada)")
+    .select("id,empleada_id,centro_id,fecha,estado,validacion,minutos_adicionales,motivo_adicional,nota_revision,revisada_en,marcas(tipo,registrada_en,hora_declarada,declarada,wa_evidencias(foto_origen))")
     .eq("fecha", $("j-fecha").value).order("creado_en");
   if (error) { if (await revisarSesion()) cuerpo.replaceChildren(h("tr", {}, h("td", { colspan: "7" }, "No se pudieron cargar."))); return; }
   if (!data.length) { cuerpo.replaceChildren(h("tr", {}, h("td", { colspan: "7", class: "vacio" }, "No hay jornadas ese día."))); return; }
   cuerpo.replaceChildren(...data.map((j) => {
     const ent = j.marcas.find((m) => m.tipo === "entrada"), sal = j.marcas.find((m) => m.tipo === "salida");
     const horas = ent && sal ? ((new Date(horaEfectiva(sal)) - new Date(horaEfectiva(ent))) / 3600000) : null;
-    const notas = [j.minutos_adicionales ? `+${j.minutos_adicionales} min: ${j.motivo_adicional}` : "", sal?.declarada ? "salida declarada" : "", j.nota_revision || ""].filter(Boolean).join(" · ");
+    const notas = [origenDe(j), j.minutos_adicionales ? `+${j.minutos_adicionales} min: ${j.motivo_adicional}` : "", sal?.declarada ? "salida declarada" : "", j.nota_revision || ""].filter(Boolean).join(" · ");
     return h("tr", {},
       h("td", {}, empleadaPorId(j.empleada_id)?.nombre || "—"),
       h("td", {}, centroPorId(j.centro_id)?.nombre || "Sin centro"),
