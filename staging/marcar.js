@@ -41,19 +41,41 @@
     problema("No se pudo registrar", r.mensaje || "Algo falló de nuestro lado. Intenta de nuevo.", reintentar);
   }
 
-  /* Ubicación: siempre una lectura nueva, nunca una guardada. */
-  const leer = () => new Promise((si) => {
-    if (!("geolocation" in navigator)) return si({ error: 1 });
-    const corte = setTimeout(() => si({ error: 3 }), 20000);   // algunos navegadores internos nunca responden
-    navigator.geolocation.getCurrentPosition((p) => { clearTimeout(corte); si(p.coords); }, (e) => { clearTimeout(corte); si({ error: e.code }); },
-      { enableHighAccuracy: true, timeout: 18000, maximumAge: 0 });
-  });
-  const sirve = (c) => !c.error && [c.latitude, c.longitude, c.accuracy].every(Number.isFinite);
+  /* Ubicación: se lee en continuo desde que se abre la cámara y se usa la mejor del último minuto.
+     Dos fuentes a la vez: la precisa (GPS) y la rápida (wifi/antenas), que responde aunque el GPS tarde bajo techo. */
+  let gps = null;
+  function pararGPS() { if (gps?.id != null) navigator.geolocation.clearWatch(gps.id); gps = null; }
+  function empezarGPS() {
+    pararGPS();
+    const g = gps = { mejor: null, negado: false, id: null };
+    if (!("geolocation" in navigator)) { g.negado = true; return; }
+    const anotar = (p) => {
+      const c = p.coords;
+      if (![c.latitude, c.longitude, c.accuracy].every(Number.isFinite)) return;
+      if (!g.mejor || c.accuracy <= g.mejor.accuracy || Date.now() - g.mejor.t > 30000) {
+        g.mejor = { latitude: c.latitude, longitude: c.longitude, accuracy: c.accuracy, t: Date.now() };
+      }
+    };
+    const error = (e) => {
+      if (e.code !== 1) return;                                 // las demás fallas se resuelven con el tope de espera
+      g.negado = true;
+      if (gps === g && !$("p-camara").hidden) sinPermisoGPS(abrirCamara);
+    };
+    g.id = navigator.geolocation.watchPosition(anotar, error, { enableHighAccuracy: true, maximumAge: 0 });
+    navigator.geolocation.getCurrentPosition(anotar, error, { enableHighAccuracy: false, maximumAge: 30000, timeout: 10000 });
+  }
   async function ubicar() {
-    let a = await leer();
-    if (a.error === 1) return a;
-    if (!sirve(a) || a.accuracy > 100) { const b = await leer(); if (sirve(b) && (!sirve(a) || b.accuracy < a.accuracy)) a = b; }
-    return sirve(a) ? a : { error: a.error || 2 };
+    if (!gps || gps.negado) empezarGPS();
+    const g = gps, t0 = Date.now();
+    for (;;) {
+      const espera = Date.now() - t0;
+      if (g.negado) return { error: 1 };
+      const m = g.mejor && Date.now() - g.mejor.t < 60000 ? g.mejor : null;
+      if (m && (m.accuracy <= 30 || (m.accuracy <= 100 && espera > 1500) || espera > 7000)) return m;
+      if (g.mejor && !m) { empezarGPS(); return ubicar(); }  // se quedó mucho rato en la cámara
+      if (espera > 12000) { pararGPS(); return { error: 2 }; }
+      await new Promise((ok) => setTimeout(ok, 100));
+    }
   }
   const sinPermisoGPS = (reintentar) => problema("Falta permitir la ubicación",
     "Sin ella no se puede registrar. Toca \"Intentar de nuevo\" y elige Permitir. Si no te pregunta, activa la ubicación en los ajustes del celular, también para WhatsApp.", reintentar, true);
@@ -61,12 +83,12 @@
   async function abrirCamara() {
     if (ocupada) return;
     ocupada = true; $("i-abrir").setAttribute("aria-busy", "true");
-    const gps = leer();                                        // los dos permisos se piden en el mismo toque (iOS)
+    empezarGPS();                                              // los dos permisos se piden en el mismo toque (iOS)
     try {
       if (!navigator.mediaDevices?.getUserMedia) throw new Error("sin_camara");
       stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "user", width: { ideal: 1280 }, height: { ideal: 960 } }, audio: false });
-      if ((await gps).error === 1) return sinPermisoGPS(abrirCamara);
-      mostrar("p-camara");
+      mostrar("p-camara");                                      // sin esperar el GPS: puede tardar varios segundos
+      if (gps?.negado) return sinPermisoGPS(abrirCamara);
       $("k-video").srcObject = stream;
       await $("k-video").play().catch(() => {});
     } catch {
@@ -102,7 +124,7 @@
       const r = await pedir("marcar", datos);
       if (r.resultado === "motivo_requerido") return mostrar("p-motivo");
       if (r.resultado !== "ok") return fallo(r, () => registrar(motivo));
-      foto = null;
+      foto = null; pararGPS();
       $("l-titulo").textContent = r.tipo === "entrada" ? "Entrada registrada" : "Salida registrada";
       $("l-hora").textContent = new Date(r.registrada_en).toLocaleTimeString("es-CO", { timeZone: "America/Bogota", hour: "numeric", minute: "2-digit" });
       $("l-centro").textContent = r.centro || "";
@@ -137,7 +159,7 @@
     try { await navigator.clipboard.writeText(location.href); $("x-copiar").textContent = "Copiado: pégalo en Chrome o Safari"; }
     catch { $("x-copiar").textContent = "No se pudo copiar"; }
   });
-  addEventListener("pagehide", apagar);
+  addEventListener("pagehide", () => { apagar(); pararGPS(); });
   // Android conserva la página abierta: si llega otro enlace en la misma pestaña, se empieza de cero.
   addEventListener("hashchange", () => location.reload());
   empezar();
