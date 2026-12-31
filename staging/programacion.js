@@ -1,47 +1,17 @@
-/* Planilla digital · Action Clean · administración (Paula)
-   Toda escritura sensible va por funciones con motivo (revisar_jornada, asignar_centro, cerrar_jornada,
-   generar_codigo). Nunca innerHTML con datos: el DOM se arma con h(). */
+/* Intranet · Action Clean · Programación (Paula)
+   Toda escritura sensible va por funciones con motivo (revisar_jornada, asignar_centro, cerrar_jornada, generar_codigo). */
 "use strict";
 
-const VERSION = "v0.3.1";
-const ENTORNOS = {
-  staging: { nombre: "Pruebas", url: "https://yunevkubrndtccgocwfg.supabase.co", llave: "sb_publishable_zkDa9TL99nHBMzTDPW4FRA_m7fEx2cq" },
-  produccion: null,
-};
-const ES_STAGING = location.pathname.includes("/staging") || ["localhost", "127.0.0.1"].includes(location.hostname);
-const ENT = ENTORNOS[ES_STAGING ? "staging" : "produccion"];
-const TZ = "America/Bogota";
-const URL_APP = location.href.replace(/admin\.html.*$/, "");
-
-const $ = (id) => document.getElementById(id);
-const esNum = (v) => typeof v === "number" && Number.isFinite(v);
-let sb = null;
+const Programacion = (() => {
+const URL_APP = new URL("./", location.href).href;
 const datos = { centros: [], clientes: [], empleadas: [], horarios: [], accesos: new Map() };
 
-/* ───────── Utilidades ───────── */
-function h(tag, attrs = {}, ...hijos) {
-  const el = document.createElement(tag);
-  for (const [k, v] of Object.entries(attrs || {})) {
-    if (v == null || v === false) continue;
-    if (k.startsWith("on")) el.addEventListener(k.slice(2), v);
-    else if (k === "class") el.className = v;
-    else if (k === "dataset") Object.assign(el.dataset, v);
-    else el.setAttribute(k, v === true ? "" : v);
-  }
-  for (const c of hijos.flat()) if (c != null && c !== false) el.append(c instanceof Node ? c : String(c));
-  return el;
-}
 const fmtHora = (d) => d ? new Intl.DateTimeFormat("es-CO", { timeZone: TZ, hour: "numeric", minute: "2-digit", hour12: true }).format(new Date(d)).replace(/\s/g, "\u00a0") : "—";
 const fmtDuracion = (h) => { const m = Math.round(h * 60); return `${Math.floor(m / 60)}\u00a0h ${String(m % 60).padStart(2, "0")}\u00a0min`; };
 const mapa = (lat, lng) => h("a", { href: `https://www.google.com/maps?q=${lat},${lng}`, target: "_blank", rel: "noopener noreferrer" }, "ver en el mapa");
 const fmtDia = (d) => new Intl.DateTimeFormat("es-CO", { timeZone: TZ, weekday: "short", day: "numeric", month: "short" }).format(new Date(d));
 const hoyISO = () => new Intl.DateTimeFormat("en-CA", { timeZone: TZ, year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
 const horaEfectiva = (m) => m && (m.hora_declarada || m.registrada_en);
-function toast(texto, tipo) {
-  const t = $("toast");
-  t.textContent = texto; t.dataset.tipo = tipo || ""; t.hidden = false;
-  clearTimeout(toast.t); toast.t = setTimeout(() => { t.hidden = true; }, 3500);
-}
 const ERRORES = {
   motivo_requerido: "Escriba el motivo.", solo_admin: "Su cuenta no es de administración.",
   hora_invalida: "La hora debe ser después de la entrada y no en el futuro.", jornada_no_abierta: "Esa jornada ya está cerrada.",
@@ -69,89 +39,7 @@ function coordenadasDe(texto) {
   return null;
 }
 
-/* ───────── Arranque y sesión ───────── */
-async function iniciar() {
-  $("pie-entorno").textContent = `${VERSION}${ES_STAGING ? " · " + ENT.nombre : ""}`;
-  if (!ENT) { document.body.append(h("p", { class: "vacio" }, "Esta versión aún no está disponible.")); return; }
-  // Sesión propia: no se mezcla con la de la app de la empleada aunque estén en el mismo dominio.
-  sb = window.supabase.createClient(ENT.url, ENT.llave, { auth: { persistSession: true, autoRefreshToken: true, storageKey: `ac-planilla-admin-${ES_STAGING ? "staging" : "prod"}` } });
-  sb.auth.onAuthStateChange((evento) => { if (evento === "SIGNED_OUT") volverAlIngreso("Su sesión se cerró. Entre de nuevo."); });
-  const { data } = await sb.auth.getSession();
-  if (data.session && await esAdmin()) return entrar();
-  $("v-login").hidden = false;
-}
-function volverAlIngreso(texto) {
-  $("v-app").hidden = true; $("v-login").hidden = false;
-  if (texto) { $("l-error").textContent = texto; $("l-error").hidden = false; }
-}
-// Si una consulta falla, confirmar que la sesión sigue siendo de administración.
-async function revisarSesion() {
-  if (!await esAdmin()) { await sb.auth.signOut(); volverAlIngreso("Su sesión venció o cambió. Entre de nuevo."); return false; }
-  return true;
-}
-async function esAdmin() {
-  const { data } = await sb.rpc("es_admin");
-  return data === true;
-}
-$("f-login").addEventListener("submit", async (ev) => {
-  ev.preventDefault();
-  const btn = ev.submitter; ocupado(btn, true);
-  $("l-error").hidden = true;
-  const { error } = await sb.auth.signInWithPassword({ email: $("l-correo").value.trim(), password: $("l-clave").value });
-  if (error) { $("l-error").textContent = "Correo o contraseña incorrectos."; $("l-error").hidden = false; ocupado(btn, false); return; }
-  if (!await esAdmin()) { await sb.auth.signOut(); $("l-error").textContent = "Esta cuenta no tiene permisos de administración."; $("l-error").hidden = false; ocupado(btn, false); return; }
-  ocupado(btn, false);
-  entrar();
-});
-$("b-salir").addEventListener("click", async () => { await sb.auth.signOut(); location.reload(); });
-
-/* ───────── Menú del usuario (abajo a la izquierda) ───────── */
-function menuUsuario(abrir) {
-  const b = $("b-usuario"), m = $("menu-usuario");
-  if (abrir === undefined) abrir = m.hidden;
-  m.hidden = !abrir;
-  b.setAttribute("aria-expanded", String(abrir));
-  if (abrir) $("b-salir").focus();
-}
-$("b-usuario").addEventListener("click", () => menuUsuario());
-document.addEventListener("click", (ev) => { if (!$("menu-usuario").hidden && !ev.target.closest(".usuario")) menuUsuario(false); });
-document.addEventListener("keydown", (ev) => {
-  if (ev.key === "Escape" && !$("menu-usuario").hidden) { menuUsuario(false); $("b-usuario").focus(); }
-});
-
-/* ───────── Grupos de área (plegables; se recuerda el estado) ───────── */
-document.querySelectorAll(".grupo-cab").forEach((b) => {
-  const clave = `ac_admin_grupo_${b.closest(".grupo").dataset.grupo}`;
-  if (localStorage.getItem(clave) === "0") b.setAttribute("aria-expanded", "false");
-  b.addEventListener("click", () => {
-    const abierto = b.getAttribute("aria-expanded") !== "true";
-    b.setAttribute("aria-expanded", String(abierto));
-    localStorage.setItem(clave, abierto ? "1" : "0");
-  });
-});
-
-async function pintarUsuario() {
-  const { data: { session } } = await sb.auth.getSession();
-  const correo = session?.user?.email || "";
-  let nombre = "";
-  if (session) {
-    const { data } = await sb.from("admins").select("nombre").eq("user_id", session.user.id).maybeSingle();
-    nombre = data?.nombre || "";
-  }
-  const visible = nombre || correo.split("@")[0] || "Administración";
-  $("u-nombre").textContent = visible;
-  $("u-correo").textContent = correo;
-  $("u-correo-menu").textContent = correo;
-  $("u-iniciales").textContent = visible.split(/[\s.]+/).filter(Boolean).slice(0, 2).map((p) => p[0].toUpperCase()).join("");
-}
-
-async function entrar() {
-  $("v-login").hidden = true; $("v-app").hidden = false;
-  $("j-fecha").value = hoyISO();
-  pintarUsuario();
-  await cargarMaestros();
-  irA(location.hash.slice(1) || "pendientes");
-}
+let falloMaestros = false;
 async function cargarMaestros() {
   const [c, cl, e, a, hs] = await Promise.all([
     sb.from("centros").select("id,cliente_id,nombre,direccion,lat,lng,radio_m,activo,coordenadas_confirmadas").order("nombre"),
@@ -161,22 +49,16 @@ async function cargarMaestros() {
     sb.from("horarios_habituales").select("empleada_id,centro_id,dias,hora_inicio,hora_fin,vigente_desde,vigente_hasta"),
   ]);
   datos.centros = c.data || []; datos.clientes = cl.data || []; datos.empleadas = e.data || []; datos.horarios = hs.data || [];
+  falloMaestros = [c, cl, e, a, hs].some((x) => x.error);
   datos.accesos = new Map((a.data || []).map((x) => [x.empleada_id, x]));
 }
 const centroPorId = (id) => datos.centros.find((c) => c.id === id);
 const clientePorId = (id) => datos.clientes.find((c) => c.id === id);
 const empleadaPorId = (id) => datos.empleadas.find((e) => e.id === id);
 
-/* ───────── Navegación ───────── */
-document.querySelectorAll("[data-vista]").forEach((b) => b.addEventListener("click", () => irA(b.dataset.vista)));
-document.querySelectorAll("[data-recargar]").forEach((b) => b.addEventListener("click", async () => { await cargarMaestros(); pintarPendientes(); }));
-function irA(v) {
-  if (!["pendientes", "jornadas", "empleadas", "centros"].includes(v)) v = "pendientes";
-  document.querySelectorAll("[data-vista]").forEach((b) => { if (b.dataset.vista === v) b.setAttribute("aria-current", "page"); else b.removeAttribute("aria-current"); });
-  document.querySelectorAll(".vista").forEach((s) => { s.hidden = s.id !== `vista-${v}`; });
-  history.replaceState(null, "", `#${v}`);
-  ({ pendientes: pintarPendientes, jornadas: pintarJornadas, empleadas: pintarEmpleadas, centros: pintarCentros })[v]();
-}
+document.querySelector("[data-recargar]").addEventListener("click", async (ev) => { const b = ev.currentTarget; ocupado(b, true); await cargarMaestros(); await pintarPendientes(); ocupado(b, false); });
+const PINTAR = { pendientes: () => pintarPendientes(), jornadas: () => pintarJornadas(), empleadas: () => pintarEmpleadas(), centros: () => pintarCentros() };
+const revisarSesion = () => Intranet.revisarSesion();
 
 /* ───────── Pendientes ───────── */
 const horarioDeJornada = (j) => Turnos.horarioDe(datos.horarios, j.empleada_id, j.centro_id, j.fecha);
@@ -187,18 +69,35 @@ function sinSalida(j) {
   return !ent || !Turnos.enCurso(j.fecha, ent, horarioDeJornada(j));
 }
 const otroDia = (ent, sal) => ent && sal && fmtDia(horaEfectiva(ent)) !== fmtDia(horaEfectiva(sal));
-async function pintarPendientes() {
-  const lista = $("pend-lista");
+let pend = [], bloqueadas = [], falloPend = false;
+async function cargarPendientes() {
+  // Solo lo que puede necesitar decisión: así las marcas en orden no ocupan el tope de la consulta.
   const { data: js, error } = await sb.from("jornadas")
     .select("id,empleada_id,centro_id,fecha,estado,validacion,pendiente_paula,minutos_adicionales,motivo_adicional,marcas(id,tipo,registrada_en,hora_declarada,declarada,lat,lng,precision_m,distancia_m,selfie_path,validacion,wa_evidencias(foto_origen))")
-    .is("revisada_en", null).order("creado_en", { ascending: false }).limit(200);
-  if (error) { if (await revisarSesion()) lista.replaceChildren(h("p", { class: "vacio" }, "No se pudieron cargar los pendientes. Toque «Actualizar».")); return; }
-  const pend = (js || []).filter((j) => j.validacion !== "verde" || sinSalida(j));
-  const bloqueadas = datos.empleadas.filter((e) => datos.accesos.get(e.id)?.bloqueada);
-  const total = pend.length + bloqueadas.length;
-  $("n-pend").textContent = total; $("n-pend").hidden = !total;
+    .is("revisada_en", null).or("validacion.is.null,validacion.neq.verde,estado.eq.abierta").order("creado_en", { ascending: false }).limit(500);
+  falloPend = !!error; if (error) return;
+  pend = (js || []).filter((j) => j.validacion !== "verde" || sinSalida(j));
+  bloqueadas = datos.empleadas.filter((e) => datos.accesos.get(e.id)?.bloqueada);
+}
+async function pintarPendientes() {
+  const lista = $("pend-lista");
+  await cargarPendientes();
+  Intranet.contadores();
+  if (falloPend) { if (await revisarSesion()) lista.replaceChildren(h("p", { class: "vacio" }, "No se pudieron cargar los pendientes. Toque «Actualizar».")); return; }
   const filas = [...bloqueadas.map(filaBloqueada), ...pend.map(filaPendiente)];
   lista.replaceChildren(...(filas.length ? filas : [h("div", { class: "vacio" }, h("b", {}, "No hay pendientes"), "Todas las marcas están en orden.")]));
+}
+// Lo que necesita a Programación hoy (para Inicio y los contadores del menú).
+function tareas() {
+  return [...pend.map((j) => {
+    const e = empleadaPorId(j.empleada_id), c = centroPorId(j.centro_id), ent = j.marcas.find((m) => m.tipo === "entrada"), vieja = sinSalida(j);
+    const [u, accion] = vieja ? ["rojo", "Cerrar con hora"] : !c ? ["rojo", "Asignar un centro"] : !esNum(c.lat) ? ["amarillo", "Ubicar el centro"] : [j.validacion === "rojo" ? "rojo" : "amarillo", "Revisar la marca"];
+    return { k: "pendientes", e: u, titulo: e ? e.nombre : "Sin nombre", detalle: `${c ? c.nombre : "Sin centro"} · ${fmtDia(horaEfectiva(ent) || j.fecha + "T12:00:00-05:00")}${ent ? ", " + fmtHora(horaEfectiva(ent)) : ""}`, accion, ruta: "pendientes" };
+  }), ...bloqueadas.map((e) => ({ k: "pendientes", e: "amarillo", titulo: e.nombre, detalle: "Cuenta bloqueada tras 5 intentos de PIN", accion: "Generar código nuevo", ruta: "pendientes" }))];
+}
+function buscables() {
+  return [...datos.empleadas.map((e) => ({ g: "Empleadas", t: e.nombre, d: [centroPorId(e.centro_habitual_id)?.nombre, textoAcceso(e)].filter(Boolean).join(" · "), k: e.cedula, run: () => { Intranet.ir("empleadas"); abrirFormEmpleada(e); } })),
+    ...datos.centros.map((c) => ({ g: "Centros", t: c.nombre, d: clientePorId(c.cliente_id)?.nombre || "", k: c.direccion, run: () => { Intranet.ir("centros"); abrirFormCentro(c); } }))];
 }
 
 function filaBloqueada(e) {
@@ -304,7 +203,7 @@ function filaPendiente(j) {
       const sel = h("select", { "aria-label": "Centro" }, h("option", { value: "" }, "Elija el centro…"), ...datos.centros.filter((x) => x.activo).map((x) => h("option", { value: x.id }, x.nombre)));
       formMotivo("Asignar", async (motivo) => { if (!sel.value) throw new Error("Elija un centro."); await rpc("asignar_centro", { p_jornada_id: j.id, p_centro_id: sel.value, p_motivo: motivo }); }, [sel]);
     } }, "Asignar a un centro"));
-    if (conGps) acc.append(h("button", { class: "btn sec chico", type: "button", onclick: () => { irA("centros"); abrirFormCentro(null, { lat: conGps.lat, lng: conGps.lng }); } }, "Crear centro aquí"));
+    if (conGps) acc.append(h("button", { class: "btn sec chico", type: "button", onclick: () => { Intranet.ir("centros"); abrirFormCentro(null, { lat: conGps.lat, lng: conGps.lng }); } }, "Crear centro aquí"));
   } else if (!esNum(c.lat) && conGps) {
     acc.append(h("button", { class: "btn chico", type: "button", onclick: async (ev) => {
       ocupado(ev.currentTarget, true);
@@ -584,4 +483,5 @@ function abrirFormCentro(c, coordsIniciales) {
   f.scrollIntoView({ behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", block: "start" });
 }
 
-iniciar();
+return { cargar: async () => { await cargarMaestros(); await cargarPendientes(); }, pintar: (v) => PINTAR[v](), tareas, buscables, fallo: () => falloMaestros || falloPend, alEntrar: () => { $("j-fecha").value = hoyISO(); } };
+})();

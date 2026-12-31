@@ -1,40 +1,15 @@
-/* Intranet · Action Clean · Comercial (staging con datos reales desde el 20-dic-2026; solo Comercial y Administración)
+/* Intranet · Action Clean · Comercial
    Lee los leads que Beto registra (vía la Edge Function ingesta-comercial) y las solicitudes de "00 Cotizaciones".
-   Solo lectura por RLS (puede_comercial); la única escritura es marcar_lead(), que deja rastro en lead_eventos.
-   Nunca innerHTML con datos: el DOM se arma con h(). */
+   Solo lectura por RLS (puede_comercial); la única escritura es marcar_lead(), que deja rastro en lead_eventos. */
 "use strict";
 
-const VERSION = "c0.3.1";
-const ENTORNOS = {
-  staging: { nombre: "Pruebas", url: "https://yunevkubrndtccgocwfg.supabase.co", llave: "sb_publishable_zkDa9TL99nHBMzTDPW4FRA_m7fEx2cq" },
-  produccion: null,
-};
-const ES_STAGING = location.pathname.includes("/staging") || ["localhost", "127.0.0.1"].includes(location.hostname);
-const ENT = ENTORNOS[ES_STAGING ? "staging" : "produccion"];
-const TZ = "America/Bogota";
+const Comercial = (() => {
 const DIA = 86400000;
 const PERDIDAS = ["Precio", "Eligió otro proveedor", "No respondió", "Fuera de la zona", "Servicio que no prestamos", "Otro"];
 const CATEGORIAS = { cliente_calificado: "Cliente calificado", en_progreso: "Conversación sin terminar", fuera_cobertura: "Fuera de cobertura", servicio_no_prestado: "Servicio que no prestamos", proveedor: "Proveedor", otro: "Otro" };
-const ORDEN_U = { rojo: 0, amarillo: 1, abierta: 2, verde: 3, gris: 4 };
-
-const $ = (id) => document.getElementById(id);
-let sb = null, yo = { correo: "", admin: false };
 const datos = { leads: [], sols: [], solsDe: new Map() };
 const ui = { filtro: "curso", periodo: "30", buscar: "", buscarSol: "", periodoSol: "30" };
 
-/* ───────── Utilidades ───────── */
-function h(tag, attrs = {}, ...hijos) {
-  const el = document.createElement(tag);
-  for (const [k, v] of Object.entries(attrs || {})) {
-    if (v == null || v === false) continue;
-    if (k.startsWith("on")) el.addEventListener(k.slice(2), v);
-    else if (k === "class") el.className = v;
-    else if (k === "dataset") Object.assign(el.dataset, v);
-    else el.setAttribute(k, v === true ? "" : v);
-  }
-  for (const c of hijos.flat()) if (c != null && c !== false) el.append(c instanceof Node ? c : String(c));
-  return el;
-}
 const fmt = (o) => new Intl.DateTimeFormat("es-CO", { timeZone: TZ, ...o });
 const fDia = (d) => d ? fmt({ day: "numeric", month: "short" }).format(new Date(d)) : "—";
 const fDiaHora = (d) => d ? fmt({ day: "numeric", month: "short", hour: "numeric", minute: "2-digit", hour12: true }).format(new Date(d)).replace(/\s(?=[ap])/g, "\u00a0") : "—";
@@ -44,14 +19,9 @@ const diaBog = (d) => DIA_BOG.format(new Date(d));
 const diasDesde = (d) => d ? Math.round((Date.parse(diaBog(Date.now())) - Date.parse(diaBog(d))) / DIA) : null;
 const hace = (n) => n == null ? "" : n <= 0 ? "hoy" : n === 1 ? "ayer" : `hace ${n} días`;
 const pesos = (v) => v == null ? "—" : new Intl.NumberFormat("es-CO", { style: "currency", currency: "COP", maximumFractionDigits: 0 }).format(v);
-const norm = (s) => String(s || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
 // Solo https: la base ya filtra dominios (url_segura); aquí se vuelve a exigir por si acaso.
 const enlace = (url, texto, clase = "btn sec chico") => url && /^https:\/\//.test(url) ? h("a", { class: clase, href: url, target: "_blank", rel: "noopener noreferrer", onclick: (ev) => ev.stopPropagation() }, texto) : null;
 function chip(e, texto) { return h("span", { class: "estado", dataset: { e } }, texto); }
-function toast(texto, tipo) {
-  const t = $("toast"); t.textContent = texto; t.dataset.tipo = tipo || ""; t.hidden = false;
-  clearTimeout(toast.t); toast.t = setTimeout(() => { t.hidden = true; }, 3500);
-}
 const ERRORES = { sin_permiso: "Su cuenta no tiene permiso para cambiar leads.", motivo_requerido: "Elija el motivo.", estado_invalido: "Ese estado no existe." };
 const errorTexto = (e) => { const m = (e && e.message) || ""; for (const [k, v] of Object.entries(ERRORES)) if (m.includes(k)) return v; return "No se pudo guardar. Intente de nuevo."; };
 
@@ -72,90 +42,37 @@ function siguiente(l) {
   return { e: d >= 7 ? "rojo" : d >= 3 ? "amarillo" : "abierta", t: "Seguimiento a la cotización", d };
 }
 
-/* ───────── Arranque y sesión ───────── */
-async function iniciar() {
-  $("pie-entorno").textContent = `${VERSION}${ES_STAGING ? " · " + ENT.nombre : ""}`;
-  if (!ENT) { document.body.append(h("p", { class: "vacio" }, "Esta versión aún no está disponible.")); return; }
-  sb = window.supabase.createClient(ENT.url, ENT.llave, { auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true, storageKey: `ac-intranet-comercial-${ES_STAGING ? "staging" : "prod"}` } });
-  sb.auth.onAuthStateChange((evento) => { if (evento === "SIGNED_OUT") volverAlIngreso("Su sesión se cerró. Entre de nuevo."); });
-  const errUrl = new URLSearchParams(location.hash.slice(1)).get("error_description");
-  const { data } = await sb.auth.getSession();
-  if (/access_token|error/.test(location.hash)) history.replaceState(null, "", location.pathname);
-  if (data.session) return entrarSiPuede(data.session);
-  $("v-login").hidden = false;
-  if (errUrl) mostrarError(/expired|invalid/i.test(errUrl) ? "El enlace venció o ya se usó. Pida uno nuevo." : "No se pudo entrar con ese enlace. Pida uno nuevo.");
-}
-async function entrarSiPuede(session) {
-  const { data: puede } = await sb.rpc("puede_comercial");
-  if (puede !== true) { await sb.auth.signOut({ scope: "local" }); $("v-login").hidden = false; mostrarError("Esta cuenta no tiene acceso a Comercial. Pídalo a Administración."); return; }
-  const { data: admin } = await sb.rpc("es_admin");
-  yo = { correo: session.user.email || "", admin: admin === true };
-  $("u-correo").textContent = yo.correo; $("u-correo-menu").textContent = yo.correo;
-  $("u-rol").textContent = yo.admin ? "Administración" : "Comercial";
-  $("u-iniciales").textContent = (yo.correo[0] || "C").toUpperCase();
-  $("v-login").hidden = true; $("v-app").hidden = false;
-  await cargar();
-  window.addEventListener("hashchange", pintar);
-  pintar();
-}
-function mostrarError(t) { $("l-error").textContent = t; $("l-error").hidden = false; }
-function volverAlIngreso(t) { $("v-app").hidden = true; $("v-login").hidden = false; if (t) mostrarError(t); }
-
-$("f-login").addEventListener("submit", async (ev) => {
-  ev.preventDefault();
-  const correo = $("l-correo").value.trim().toLowerCase();
-  if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(correo)) { mostrarError("Escriba un correo válido."); $("l-correo").focus(); return; }
-  const btn = $("b-enviar"); btn.disabled = true; $("l-error").hidden = true;
-  const { error } = await sb.auth.signInWithOtp({ email: correo, options: { shouldCreateUser: false, emailRedirectTo: location.origin + location.pathname } });
-  btn.disabled = false;
-  if (error) {
-    const m = error.message || "";
-    if (/signups? not allowed|not found|user/i.test(m)) mostrarError("Ese correo no tiene acceso. Pídalo a Administración.");
-    else if (/rate|seconds|security purposes/i.test(m)) mostrarError("Ya enviamos un enlace hace poco. Espere un minuto y vuelva a pedirlo.");
-    else mostrarError("No se pudo enviar el enlace. Intente de nuevo.");
-    return;
-  }
-  $("l-a").textContent = correo; $("l-pedir").hidden = true; $("l-enviado").hidden = false; btn.hidden = true;
-});
-$("b-otro").addEventListener("click", () => { $("l-pedir").hidden = false; $("l-enviado").hidden = true; $("b-enviar").hidden = false; $("l-correo").focus(); });
-$("b-salir").addEventListener("click", async () => { await sb.auth.signOut(); location.replace(location.pathname); });
-
-/* Menú del usuario */
-function menuUsuario(abrir) {
-  const b = $("b-usuario"), m = $("menu-usuario");
-  if (abrir === undefined) abrir = m.hidden;
-  m.hidden = !abrir; b.setAttribute("aria-expanded", String(abrir));
-  if (abrir) $("b-salir").focus();
-}
-$("b-usuario").addEventListener("click", () => menuUsuario());
-document.addEventListener("click", (ev) => { if (!$("menu-usuario").hidden && !ev.target.closest(".usuario")) menuUsuario(false); });
-document.addEventListener("keydown", (ev) => { if (ev.key === "Escape" && !$("menu-usuario").hidden) { menuUsuario(false); $("b-usuario").focus(); } });
-document.querySelectorAll("[data-vista]").forEach((b) => b.addEventListener("click", () => { location.hash = b.dataset.vista; }));
-
 /* ───────── Datos ───────── */
+let fallo = false;
 async function cargar() {
   const [l, s] = await Promise.all([
     sb.from("leads").select("*").order("primer_mensaje", { ascending: false }).limit(5000),
     sb.from("solicitudes").select("*").order("recibida", { ascending: false }).limit(5000),
   ]);
-  if (l.error || s.error) { toast("No se pudieron cargar los datos. Recargue la página.", "error"); return; }
+  if (l.error || s.error) { fallo = true; return; }
+  fallo = false;
   datos.leads = l.data; datos.sols = s.data; datos.solsDe = new Map();
   for (const x of s.data) if (x.lead_id) { if (!datos.solsDe.has(x.lead_id)) datos.solsDe.set(x.lead_id, []); datos.solsDe.get(x.lead_id).push(x); }
   for (const x of datos.leads) x._sig = siguiente(x);
-  const rojos = datos.leads.filter((x) => x._sig.e === "rojo" && enPeriodo(x.ultimo_mensaje || x.primer_mensaje, "30")).length;
-  $("n-rojo").textContent = rojos; $("n-rojo").hidden = !rojos;
-  $("n-rojo").setAttribute("aria-label", `${rojos} por resolver en los últimos 30 días`);
 }
 const enPeriodo = (d, p) => p === "todo" || (d && diasDesde(d) <= Number(p));
 
 /* ───────── Vistas ───────── */
-function pintar() {
-  const r = location.hash.slice(1) || "leads";
+const pintar = () => Intranet.pintar();
+function vista(r) {
+  if (fallo) return [h("div", { class: "vacio" }, h("b", {}, "No se pudo cargar Comercial"), "Revise su conexión y vuelva a intentar.", h("p", {}, h("button", { class: "btn sec chico", type: "button", onclick: async () => { await cargar(); pintar(); } }, "Reintentar")))];
   const ml = r.match(/^lead=(\d+)$/);
-  const vista = ml ? "leads" : r === "solicitudes" ? "solicitudes" : "leads";
-  document.querySelectorAll("[data-vista]").forEach((b) => b.dataset.vista === vista ? b.setAttribute("aria-current", "page") : b.removeAttribute("aria-current"));
-  const main = $("main"); main.replaceChildren(...[ml ? vLead(Number(ml[1])) : vista === "solicitudes" ? vSolicitudes() : vLeads()].flat());
-  document.title = `${ml ? "Lead" : vista === "solicitudes" ? "Solicitudes" : "Leads de Beto"} · Comercial · Action Clean`;
+  return (ml ? vLead(Number(ml[1])) : r === "solicitudes" ? vSolicitudes() : vLeads()).flat();
+}
+// Lo que necesita a Comercial hoy: leads en curso de los últimos 30 días en amarillo o rojo.
+function tareas() {
+  return datos.leads.filter((l) => (l._sig.e === "rojo" || l._sig.e === "amarillo") && enPeriodo(l.ultimo_mensaje || l.primer_mensaje, "30"))
+    .map((l) => ({ k: "leads", e: l._sig.e, titulo: nombreDe(l), accion: l._sig.t, ruta: "lead=" + l.id,
+      detalle: [l.servicio, l._sig.d != null && (l._sig.t.startsWith("Seguimiento") ? "cotizada " : l._sig.desdeAviso ? "calificado " : "llegó ") + hace(l._sig.d)].filter(Boolean).join(" · ") }));
+}
+function buscables() {
+  return [...datos.leads.map((l) => ({ g: "Leads", t: nombreDe(l), d: [l.empresa, l.servicio].filter(Boolean).join(" · "), k: [l.celular, l.zona].join(" "), ruta: "lead=" + l.id })),
+    ...datos.sols.map((s) => ({ g: "Solicitudes", t: s.cot || s.sol, d: [s.contacto, s.empresa].filter(Boolean).join(" · "), k: [s.sol, s.celular].join(" "), run: () => { ui.buscarSol = s.sol; ui.periodoSol = "todo"; Intranet.ir("solicitudes"); } }))];
 }
 function selPeriodo(valor, alCambiar) {
   const s = h("select", { "aria-label": "Periodo", onchange: (ev) => alCambiar(ev.target.value) },
@@ -295,4 +212,5 @@ function vSolicitudes() {
   ];
 }
 
-iniciar();
+return { cargar, vista, tareas, buscables, fallo: () => fallo };
+})();
