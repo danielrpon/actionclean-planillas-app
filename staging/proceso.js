@@ -16,7 +16,7 @@
     ["El cliente te pide algo que no está en tu lista de tareas y que quita tiempo.", [["a", "Le digo con amabilidad que lo consulto con mi supervisor, y lo consulto"], ["b", "Le digo que no me toca"], ["c", "Lo hago de una vez y dejo sin terminar mi lista"], ["d", "Lo hago, si me queda tiempo, y aviso después"]]]
   ];
   const $ = (id) => document.getElementById(id);
-  const token = location.hash.slice(1), LLAVE = "ac-proceso";
+  const [token, modo] = location.hash.slice(1).split("-"), LLAVE = "ac-proceso";
   let alReintentar = null, ocupado = false, alEnviar = null, alVolver = null;
 
   function h(tag, attrs = {}, ...hijos) {
@@ -135,7 +135,7 @@
       const e = est[k], lista = e === "bien" || e === "por_revisar", afilia = nunca[k] !== undefined;
       const el = h("section", { class: "doc" }, h("h2", {}, titulo),
         lista ? h("p", { class: "hecho" }, e === "bien" ? "Revisado. Está bien." : "Recibido.") : e === "repetir" ? h("p", { class: "repetir" }, "No se alcanza a leer. Súbelo otra vez.") : !nunca[k] && ayuda() && h("p", {}, ayuda()),
-        GUIA[k] && !lista && !nunca[k] && h("details", { class: "guia" }, h("summary", {}, "¿No sabes dónde sacarlo? Mira cómo"), GUIA[k]()),
+        GUIA[k] && !lista && !nunca[k] && h("details", { class: "guia", open: modo === "guia" }, h("summary", {}, "¿No sabes dónde sacarlo? Mira cómo"), GUIA[k]()),
         aviso && h("p", { class: "mal", role: "alert" }, aviso),
         e !== "bien" && !nunca[k] && h("label", { class: "subir", "aria-disabled": subiendo ? "true" : null }, h("input", { type: "file", accept: "image/jpeg,image/png,application/pdf", disabled: subiendo, "aria-label": titulo, onchange: (ev) => subir(k, ev.target.files[0]) }), subiendo ? "Subiendo…" : lista ? "Cambiar archivo" : "Tomar foto o elegir archivo"),
         afilia && !lista && h("label", { class: "opcion" }, h("input", { type: "checkbox", checked: nunca[k], onchange: (ev) => { nunca[k] = ev.target.checked; if (!nunca[k]) r["afiliar_" + k] = ""; error(""); poner(k); } }), h("span", {}, k === "eps" ? "Nunca he tenido EPS" : "Nunca he tenido fondo de pensión")),
@@ -180,6 +180,7 @@
       fallo(y);
     };
     mostrar("p-form");
+    if (modo === "guia") (cajas[["eps", "pension"].find((k) => cajas[k].querySelector(".guia"))] || $("f-titulo")).scrollIntoView();
   }
 
   async function abrir() {
