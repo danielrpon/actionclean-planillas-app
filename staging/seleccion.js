@@ -34,7 +34,7 @@ const TXT = {
   como_supo: { conocido: "Por un conocido", whatsapp: "Por WhatsApp", web: "Página web", redes: "Redes sociales", otro: "Otro medio" },
   examen: { apta: "Apta", restricciones: "Apta con restricciones", no_apta: "No apta" },
 };
-const ERRORES = { sin_permiso: "Su cuenta no tiene permiso para esto.", etapa_cambio: "Esta solicitud ya cambió de etapa. Se actualizó la pantalla.", fecha_invalida: "Elija una fecha desde mañana.", dia_invalido: "Las entrevistas son los miércoles. Si es festivo, el jueves.", sin_cupo: "Ese día ya tiene 10 personas. Elija otro miércoles.", modalidad_requerida: "Elija si es presencial o virtual.", lugar_requerido: "Escriba el lugar o el enlace.", sin_cita: "Primero guarde la cita.", proveedor_requerido: "Escriba el nombre del proveedor.", direccion_requerida: "Escriba la dirección.", notas_requeridas: "Falta calificar una de las cuatro preguntas.", razon_requerida: "Escriba la razón para continuar.", sin_respuestas: "La persona no ha respondido el cuestionario.", sin_autorizacion_consultas: "La persona no ha autorizado las consultas. Puede hacerlo en el enlace de certificados.", certificados_incompletos: "Falta un certificado que se lea bien. Devuelva la etapa para pedirlo.", cliente_requerido: "Escriba el nombre del cliente.", sin_autorizacion_cliente: "La persona no autorizó compartir sus datos con el cliente. Pídale la autorización antes.", restriccion_sin_revisar: "SST debe revisar las restricciones antes de continuar.", examen_invalido: "Elija el concepto del examen.", motivo_requerido: "Elija el motivo." };
+const ERRORES = { sin_permiso: "Su cuenta no tiene permiso para esto.", etapa_cambio: "Esta solicitud ya cambió de etapa. Se actualizó la pantalla.", fecha_invalida: "Elija una fecha desde mañana.", dia_invalido: "Las entrevistas son los miércoles. Si es festivo, el jueves.", sin_cupo: "Ese día ya tiene 10 personas. Elija otro miércoles.", modalidad_requerida: "Elija si es presencial o virtual.", lugar_requerido: "Escriba el lugar o el enlace.", sin_cita: "Primero guarde la cita.", dotacion_antes: "La dotación se entrega después de pasar la entrevista.", dotacion_vacia: "Elija al menos una prenda.", dotacion_invalida: "Revise las prendas, tallas y cantidades.", dotacion_recibida: "Esta entrega ya está confirmada.", proveedor_requerido: "Escriba el nombre del proveedor.", direccion_requerida: "Escriba la dirección.", notas_requeridas: "Falta calificar una de las cuatro preguntas.", razon_requerida: "Escriba la razón para continuar.", sin_respuestas: "La persona no ha respondido el cuestionario.", sin_autorizacion_consultas: "La persona no ha autorizado las consultas. Puede hacerlo en el enlace de certificados.", certificados_incompletos: "Falta un certificado que se lea bien. Devuelva la etapa para pedirlo.", cliente_requerido: "Escriba el nombre del cliente.", sin_autorizacion_cliente: "La persona no autorizó compartir sus datos con el cliente. Pídale la autorización antes.", restriccion_sin_revisar: "SST debe revisar las restricciones antes de continuar.", examen_invalido: "Elija el concepto del examen.", motivo_requerido: "Elija el motivo." };
 const cargos = (s) => s.cargo.split(",").map((c) => TXT.cargo[c]).join(", ");
 const errorTexto = (e) => { const m = (e && e.message) || ""; for (const [k, v] of Object.entries(ERRORES)) if (m.includes(k)) return v; return "No se pudo guardar. Intente de nuevo."; };
 const ui = { filtro: "hacer", etapa: "", buscar: "", marcadas: new Set(), aviso: null, cambiar: "" };
@@ -79,6 +79,7 @@ const obligatorios = (s) => ["cedula_frente", ...(s.tipo_doc === "PA" ? [] : ["c
 const faltanArchivos = (s) => obligatorios(s).filter((k) => !afiliar(s, k) && (!archivo(s, k) || archivo(s, k).estado === "repetir"));
 /* Qué sigue, quién responde y hasta cuándo. */
 function siguiente(s) {
+  if (s.estado === "cerrada" && s._dot && s._dot.estado !== "devuelta") return { lista: "hacer", e: "amarillo", t: "Recuperar la dotación", quien: YO };
   if (s.estado === "cerrada") return { lista: "cerrada", e: "gris", t: s.motivo_cierre };
   const p = s.pasos[s.etapa] || {}, hoy = diaBog(Date.now()), desde = diaBog(s.etapa_desde);
   const mio = (t, limite) => ({ lista: "hacer", e: hoy > limite ? "rojo" : hoy === limite ? "amarillo" : "abierta", t, quien: YO, limite });
@@ -109,10 +110,10 @@ function siguiente(s) {
   return { lista: "contrato", e: "verde", t: "Lista para contrato", quien: YO };
 }
 async function cargar() {
-  const [a, b, c] = await Promise.all([sb.from("sel_solicitudes").select("*").order("recibida_en", { ascending: false }).limit(2000), sb.from("sel_archivos").select("solicitud_id,tipo,ruta,estado,subido_en").limit(10000), sb.rpc("sel_cupos")]);
-  falla = !!(a.error || b.error || c.error); if (falla) return;
+  const [a, b, c, e] = await Promise.all([sb.from("sel_solicitudes").select("*").order("recibida_en", { ascending: false }).limit(2000), sb.from("sel_archivos").select("solicitud_id,tipo,ruta,estado,subido_en").limit(10000), sb.rpc("sel_cupos"), sb.from("sel_dotacion").select("*").neq("estado", "reemplazada").limit(2000)]);
+  falla = !!(a.error || b.error || c.error || e.error); if (falla) return;
   cupos = Object.fromEntries((c.data || []).map((x) => [x.dia, x.ocupados]));
-  filas = a.data; for (const s of filas) { s._arch = b.data.filter((x) => x.solicitud_id === s.id); s._sig = siguiente(s); }
+  filas = a.data; for (const s of filas) { s._arch = b.data.filter((x) => x.solicitud_id === s.id); s._dot = e.data.find((x) => x.solicitud_id === s.id); s._sig = siguiente(s); }
 }
 const tareas = () => filas.filter((s) => s._sig.lista === "hacer").map((s) => ({ k: "aspirantes", e: s._sig.e, titulo: nombre(s), accion: s._sig.t, ruta: "aspirante=" + s.id, detalle: `${cargos(s)} · ${s.codigo} · ${s._sig.limite ? plazo(s._sig.limite) : ""}` }));
 const buscables = () => filas.map((s) => ({ g: "Aspirantes", t: nombre(s), d: `${cargos(s)} · ${s.codigo}`, k: [s.documento, s.celular, s.municipio].join(" "), ruta: "aspirante=" + s.id }));
@@ -158,10 +159,12 @@ const pts = (s) => s.pasos.cuestionario?.puntos ? [`${s.pasos.cuestionario.total
 const antecedentes = (s) => { const c = ENTIDADES.map(([k]) => consultas(s)[k]?.estado); return c.includes("por_revisar") ? chip("amarillo", "Aparece un registro") : c.every(Boolean) ? chip("verde", "Sin antecedentes") : "Sin consultar"; };
 const porRevisar = (s) => Object.values(consultas(s)).some((c) => c.estado === "por_revisar");
 const esperaEnlace = (s) => (s.etapa === "cuestionario" && s.pasos.cuestionario?.total == null) || (s.etapa === "requisitos" && (!s.aut_consultas_en || faltanArchivos(s).length > 0));
+const DOT = { por_confirmar: ["abierta", "Falta que confirme"], recibida: ["verde", "Recibida"], novedad: ["rojo", "Dice que falta algo"], devuelta: ["gris", "Devuelta"] };
 const COL = {
   vive: ["Vive en", (s) => [s.municipio, h("small", {}, s.datos.barrio)]], horarios: ["Horarios", (s) => [lista("disponibilidad", s.datos.disponibilidad), h("small", {}, "Empieza: " + TXT.desde[s.datos.desde].toLowerCase())]],
   avisos: ["Avisos", (s) => s.avisos.length ? [s.avisos.includes("duplicada") && chip("amarillo", "Cédula repetida"), " ", s.avisos.includes("trabajo_antes") && chip("amarillo", "Ya trabajó aquí")] : "Sin avisos"],
   puntaje: ["Cuestionario", pts], certificados: ["Certificados", (s) => `${obligatorios(s).length - faltanArchivos(s).length} de ${obligatorios(s).length} recibidos`], antecedentes: ["Policía", antecedentes], eps: ["EPS", (s) => epsDe(s)?.nombre || (afiliar(s, "eps") ? `Por afiliar: ${afiliar(s, "eps")}` : pideEps(s) ? "No aparece en ADRES" : "Sin consultar")], experiencia: ["Experiencia", (s) => TXT.experiencia[s.datos.experiencia]],
+  dotacion: ["Dotación", (s) => s._dot ? chip(...DOT[s._dot.estado]) : chip("amarillo", "Sin entregar")],
   cita: ["Cita", (s) => s.pasos[s.etapa]?.cuando ? [fHora(s.pasos[s.etapa].cuando), h("small", {}, `${s.pasos[s.etapa].proveedor || (s.pasos[s.etapa].modalidad === "virtual" ? "Virtual" : "Presencial")}, ${respuesta(s) ? (respuesta(s).va ? "confirmó" : "no puede ese día") : "sin confirmar"}`)] : "Sin citar"], cliente: ["Cliente", (s) => s.pasos.cliente?.cliente || "Sin definir"], celular: ["Celular", (s) => s.celular],
 };
 const conClara = { t: "Enviar enlace con Clara", sirve: (s) => !!s.conversacion_id && esperaEnlace(s), hacer: async (s) => { const { data, error } = await sb.rpc("sel_crear_acceso", { p_id: s.id }); if (error) return errorTexto(error); enlaceTarea[s.id + s.etapa] = new URL("proceso.html", location.href.split("#")[0]).href + "#" + data; const x = await mandar(s, textoClara(s)); return x.resultado === "ok" ? null : NO_ENVIO[x.resultado] || "No se pudo enviar. Intente de nuevo."; }, listo: (n) => n === 1 ? "Clara envió el mensaje a 1 persona." : `Clara envió el mensaje a ${n} personas.` };
@@ -174,9 +177,9 @@ const EN_ETAPA = {
   requisitos: { ayuda: "Policía, ADRES y los certificados se revisan en la ficha. Aquí puede volver a pedir lo que falta.", cols: ["antecedentes", "eps", "certificados"], grupo: conClara },
   preseleccion: { ayuda: "Marque a quienes va a citar. Quienes tienen un antecedente por revisar se deciden en su ficha.", cols: ["puntaje", "experiencia", "antecedentes"], grupo: pasar("Citar a entrevista", (s) => !porRevisar(s), (n) => n === 1 ? "1 persona pasó a entrevista. Falta guardar su cita." : `${n} personas pasaron a entrevista. Falta guardar cada cita.`, "entrevista") },
   entrevista: { ayuda: "La cita y la calificación se registran en la ficha de cada persona. Aquí puede enviar la citación a varias.", cols: ["cita", "puntaje"], grupo: citacion },
-  cliente: { ayuda: "La respuesta del cliente se registra en la ficha de cada persona.", cols: ["cliente", "vive"] },
-  examen: { ayuda: "La cita y el concepto se registran en la ficha de cada persona. Aquí puede enviar la citación a varias.", cols: ["cita", "celular"], grupo: citacion },
-  contrato: { ayuda: "Personas con el proceso completo.", cols: ["vive", "celular"] },
+  cliente: { ayuda: "La respuesta del cliente se registra en la ficha de cada persona.", cols: ["cliente", "dotacion"] },
+  examen: { ayuda: "La cita y el concepto se registran en la ficha de cada persona. Aquí puede enviar la citación a varias.", cols: ["cita", "dotacion"], grupo: citacion },
+  contrato: { ayuda: "Personas con el proceso completo.", cols: ["dotacion", "celular"] },
 };
 function porEtapa(base, buscar, q) {
   const E = EN_ETAPA[ui.etapa], g = E.grupo, ver = base.slice().sort((a, b) => ORDEN_U[a._sig.e] - ORDEN_U[b._sig.e] || a.etapa_desde.localeCompare(b.etapa_desde)), aptas = g ? ver.filter(g.sirve) : [];
@@ -336,7 +339,7 @@ function perfil(s) {
 }
 function textoClara(s) {
   const n = s.nombres.split(" ")[0], p = s.pasos[s.etapa] || {}, url = enlaceTarea[s.id + s.etapa];
-  if (s.estado === "cerrada") return s.motivo_cierre === "Solicitud duplicada" ? "" : `Hola, ${n}. Gracias por tu interés en Action Clean y por el tiempo que le dedicaste a este proceso. En esta ocasión no vamos a continuar con tu solicitud ${s.codigo}. Te deseamos muchos éxitos.`;
+  if (s.estado === "cerrada") return s.motivo_cierre === "Solicitud duplicada" ? "" : `Hola, ${n}. Gracias por tu interés en Action Clean y por el tiempo que le dedicaste a este proceso. En esta ocasión no vamos a continuar con tu solicitud ${s.codigo}. ${s._dot && s._dot.estado !== "devuelta" ? "Por favor, devuelve la dotación que recibiste en nuestra oficina: " + SEDE + ". " : ""}Te deseamos muchos éxitos.`;
   if (s.etapa === "cuestionario" && url) return `Hola, ${n}. Tu solicitud ${s.codigo} sigue en proceso. El siguiente paso son 10 situaciones del trabajo: elige lo que harías. Toma unos 10 minutos y no necesitas experiencia.\n\n${url}\n\nEl enlace es solo tuyo. Tienes 3 días para responder.`;
   if (s.etapa === "requisitos" && url) { const rep = s._arch.filter((a) => a.estado === "repetir").map((a) => ARCHIVOS.find((x) => x[0] === a.tipo)[1].toLowerCase()), falta = faltanArchivos(s);
     if (!rep.length && falta.length === 1 && falta[0] === "eps") return `Hola, ${n}. Consultamos la página oficial y no encontramos tu EPS. Dinos cuál tienes o, si nunca has tenido, a cuál te quieres afiliar. Toma 1 minuto:\n\n${url}`;
@@ -355,9 +358,47 @@ const NO_ENVIO = { fuera_de_ventana: "Han pasado más de 24 horas desde su últi
 // La respuesta vale solo para la cita que confirmó: si se cambia el día, vuelve a quedar sin confirmar.
 const citaViva = (s) => s.estado === "en_proceso" && ["entrevista", "examen"].includes(s.etapa) && !!s.pasos[s.etapa]?.cuando && new Date(s.pasos[s.etapa].cuando) > new Date();
 const respuesta = (s) => { const p = s.pasos[s.etapa]; return p?.respuesta && p.respuesta.cita === p.cuando ? p.respuesta : null; };
-async function mandar(s, texto) {
-  const { data } = await sb.auth.getSession(), f = new FormData(); f.append("accion", "mensaje"); f.append("id", s.id); f.append("texto", texto); if (citaViva(s)) f.append("cita", "si");
+async function mandar(s, texto, extra = {}) {
+  const { data } = await sb.auth.getSession(), f = new FormData(); f.append("accion", "mensaje"); f.append("id", s.id); f.append("texto", texto); if (extra.acta) f.append("acta", "si"); else if (citaViva(s)) f.append("cita", "si");
   try { return await (await fetch(`${ENT.url}/functions/v1/seleccion`, { method: "POST", body: f, headers: { Authorization: `Bearer ${data.session?.access_token}` } })).json(); } catch { return { resultado: "sin_red" }; }
+}
+/* ───────── Dotación: se entrega al pasar la entrevista y se acepta por WhatsApp ───────── */
+const PRENDAS = [["Calzado", ["Botas", "Zapatos"]], ["Pantalón", ["Blue jean", "Pantalón"]], ["Parte de arriba", ["Blusa", "Camisa", "Camiseta"]]];
+const enviarActa = async (s) => { const x = await mandar(s, "", { acta: "si" }); return x.resultado === "ok" ? null : NO_ENVIO[x.resultado] || "No se pudo enviar. Intente de nuevo."; };
+function panelDotacion(s) {
+  const d = s._dot, abierta = s.estado === "en_proceso"; if (!d && (!abierta || !["cliente", "examen", "contrato"].includes(s.etapa))) return null;
+  const editando = !d || ui.cambiar === s.id + "dotacion";
+  const cerrar = (accion, ok) => async (ev) => { ev.currentTarget.disabled = true; const { error } = await sb.rpc("sel_cerrar_dotacion", { p_entrega: d.id, p_accion: accion }); toast(error ? errorTexto(error) : ok, error ? "error" : undefined); await cargar(); pintar(); };
+  const caja = (...x) => h("section", { class: "panel dotacion" }, h("h2", {}, "Dotación"), ...x);
+  if (!editando) {
+    const falta = ["por_confirmar", "novedad"].includes(d.estado);
+    return caja(h("div", { class: "fila" }, chip(...DOT[d.estado]), h("span", { class: "detalle" }, d.estado === "devuelta" ? `Devuelta el ${fDia(d.devuelta_en)}` : `Entregada el ${fDia(d.entregada_en)}${d.estado === "recibida" ? `. Confirmó ${d.medio === "papel" ? "en papel" : "por WhatsApp"} el ${fHora(d.respondida_en)}` : ""}`)),
+      h("ul", { class: "renglones" }, d.elementos.map((x) => h("li", {}, h("span", {}, x.prenda, x.talla && h("small", {}, `Talla ${x.talla}`)), h("b", {}, x.cantidad)))),
+      h("div", { class: "fila" }, abierta && falta && s.conversacion_id && btn(d.enviada_en ? "Enviar el acta otra vez" : "Enviar el acta con Clara", async (ev) => { ev.currentTarget.disabled = true; const x = await enviarActa(s); toast(x || "Clara envió el acta.", x ? "error" : undefined); await cargar(); pintar(); }),
+        abierta && falta && btn("Corregir la entrega", () => { ui.cambiar = s.id + "dotacion"; pintar(); }, "sec"), abierta && falta && btn("Firmó en papel", cerrar("papel", "Entrega confirmada."), "sec"),
+        d.estado !== "devuelta" && !abierta && btn("Ya la devolvió", cerrar("devuelta", "Devolución guardada."))));
+  }
+  const previos = [...(d?.elementos || [])], filasD = [], zona = h("div", { class: "prendas" });
+  const fila = (t, ops, v = {}) => {
+    const p = ops ? sel([["", "No se entrega"], ...ops.map((x) => [x, x])], v.prenda) : h("input", { type: "text", maxlength: 60, value: v.prenda || "" });
+    const ta = h("input", { type: "text", maxlength: 10, value: v.talla || "" }), c = h("input", { type: "number", min: 1, max: 10, inputmode: "numeric", value: v.cantidad || 1 });
+    filasD.push({ t, p, ta, c, libre: !ops }); zona.append(h("div", { class: "prenda", role: "group", "aria-label": t }, campo(t, p), campo("Talla", ta), campo("Cantidad", c)));
+  };
+  for (const [t, ops] of PRENDAS) { const i = previos.findIndex((x) => ops.includes(x.prenda)); fila(t, ops, i >= 0 ? previos.splice(i, 1)[0] : {}); }
+  previos.forEach((v) => fila("Otro elemento", null, v));
+  const guardar = async (ev) => {
+    const el = []; for (const f of filasD) { const prenda = f.p.value.trim(); if (!prenda) continue;
+      if (!f.libre && !f.ta.value.trim()) { f.ta.focus(); return toast(`Escriba la talla: ${prenda.toLowerCase()}.`, "error"); }
+      if (!/^([1-9]|10)$/.test(f.c.value)) { f.c.focus(); return toast("La cantidad va de 1 a 10.", "error"); }
+      el.push({ prenda, talla: f.ta.value.trim(), cantidad: +f.c.value }); }
+    if (!el.length) { filasD[0].p.focus(); return toast("Elija al menos una prenda.", "error"); }
+    const b = ev.currentTarget; b.disabled = true; const { error } = await sb.rpc("sel_entregar_dotacion", { p_id: s.id, p_elementos: el });
+    if (error) { b.disabled = false; return toast(errorTexto(error), "error"); }
+    ui.cambiar = ""; const x = s.conversacion_id ? await enviarActa(s) : "Entrega guardada. No tiene chat con Clara: que firme el acta en papel.";
+    toast(x || "Entrega guardada. Clara envió el acta.", x && s.conversacion_id ? "error" : undefined); await cargar(); pintar();
+  };
+  return caja(h("p", { class: "detalle" }, "Que se mida las prendas antes de irse. Escriba la talla que le quedó y lo que se lleva."), zona,
+    h("div", { class: "fila" }, btn(s.conversacion_id ? "Guardar y enviar el acta" : "Guardar la entrega", guardar), btn("Agregar otro elemento", () => { fila("Otro elemento"); filasD.at(-1).p.focus(); }, "sec"), d && btn("Cancelar", () => { ui.cambiar = ""; pintar(); }, "sec")));
 }
 function panelMensaje(s) {
   const espera = s.estado === "en_proceso" && esperaEnlace(s);
@@ -375,7 +416,7 @@ function panelMensaje(s) {
   return h("section", { class: "panel mensaje-clara" }, h("h2", {}, "Mensaje para la persona"), espera && s.conversacion_id && h("p", { class: "detalle" }, s.etapa === "requisitos" ? "Clara lo envía con un botón en lugar del enlace. Si falta el certificado de pensión, manda también la guía." : "Clara lo envía con el botón \"Responder\" en lugar del enlace."), s.conversacion_id && citaViva(s) && h("p", { class: "detalle" }, `Clara agrega los botones "Sí puedo ir" y "No puedo ese día".${s.pasos[s.etapa].modalidad === "presencial" ? " A quien confirma le responde con el botón \"Cómo llegar\"." : ""}`), area, h("div", { class: "fila" }, s.conversacion_id && btn("Enviar con Clara", enviar), btn("Copiar mensaje", () => copiar(area.value, "Mensaje copiado."), s.conversacion_id ? "sec" : "")), nota);
 }
 function svgOk() { const s = document.createElementNS("http://www.w3.org/2000/svg", "svg"), q = document.createElementNS("http://www.w3.org/2000/svg", "path"); s.setAttribute("viewBox", "0 0 24 24"); q.setAttribute("d", "m5 12.5 4.5 4.5L19 7.5"); s.append(q); return s; }
-const ACCION = { recibida: "Llegó la solicitud", respondio: "Respondió el cuestionario", archivo: "Certificado", envio_certificados: "Envió los certificados", consulta: "Consulta guardada", cita_si: "Confirmó que asiste", cita_no: "Avisó que no puede ese día", requisitos_completos: "Requisitos completos", pasa: "Pasó la etapa", no_aplica: "Etapa omitida", citar: "Cita guardada", requiere: "Enviada a aprobación del cliente", cerrar: "No continúa", reabrir: "Reabierta", volver: "Devuelta a la etapa anterior", mensaje: "Mensaje enviado por Clara" };
+const ACCION = { recibida: "Llegó la solicitud", respondio: "Respondió el cuestionario", archivo: "Certificado", envio_certificados: "Envió los certificados", consulta: "Consulta guardada", dotacion: "Dotación entregada", dotacion_si: "Confirmó que recibió la dotación", dotacion_no: "Avisó que falta algo de la dotación", dotacion_papel: "Firmó el acta en papel", dotacion_devuelta: "Devolvió la dotación", cita_si: "Confirmó que asiste", cita_no: "Avisó que no puede ese día", requisitos_completos: "Requisitos completos", pasa: "Pasó la etapa", no_aplica: "Etapa omitida", citar: "Cita guardada", requiere: "Enviada a aprobación del cliente", cerrar: "No continúa", reabrir: "Reabierta", volver: "Devuelta a la etapa anterior", mensaje: "Mensaje enviado por Clara" };
 const detalleEvento = (e) => e.accion === "archivo" ? `${ARCHIVOS.find((x) => x[0] === e.detalle.tipo)?.[1]}, ${{ bien: "se lee bien", repetir: "se pidió repetir" }[e.detalle.estado] || "recibido"}` : e.accion === "consulta" ? ({ policia: "Policía Nacional", adres: "EPS en la ADRES", procuraduria: "Procuraduría", contraloria: "Contraloría" })[e.detalle.entidad] : e.detalle?.motivo || NOMBRE_ETAPA[e.etapa];
 function vFicha(id) {
   const s = filas.find((x) => x.id === id), miga = h("p", { class: "miga" }, h("a", { href: "#aspirantes" }, "‹ Aspirantes"));
@@ -393,7 +434,7 @@ function vFicha(id) {
           e === "hecho" && h("p", { class: "detalle" }, resumen(s, k), i === iA - 1 && !cerrada && [" ", h("button", { type: "button", class: "enlace chico", onclick: (ev) => mover(s, "volver", {}, "Volvió a la etapa anterior.", ev.currentTarget) }, "Volver a esta etapa")]),
           e === "actual" && s._sig.limite && h("p", { class: "detalle" }, `Responde: ${s._sig.quien === YO ? YO : s._sig.quien.toLowerCase()}, ${plazo(s._sig.limite)}.`),
           e === "actual" && h("div", { class: "trabajo" }, TRABAJO[k](s, s.pasos[k] || {})))); })),
-      panelMensaje(s), perfil(s),
+      panelDotacion(s), panelMensaje(s), perfil(s),
       h("section", { class: "panel" }, h("h2", {}, "Lo que respondió"), h("dl", {}, dato("Horarios", lista("disponibilidad", d.disponibilidad)), dato("Puede empezar", TXT.desde[d.desde]), dato("Se moviliza en", lista("transporte", [].concat(d.transporte || []))), dato("Experiencia", TXT.experiencia[d.experiencia]), dato("Ha trabajado en", lista("lugares", d.lugares)), dato("Máquinas", lista("maquinas", d.maquinas)), dato("Certificados", lista("certificados", d.certificados)), dato("Supo de nosotros", TXT.como_supo[d.como_supo])),
         d.trabajos?.length > 0 && [h("h3", {}, "Trabajos anteriores"), h("ul", { class: "trabajos" }, d.trabajos.map((t) => h("li", {}, h("b", {}, [t.cargo, t.empresa].filter(Boolean).join(" en ") || "Sin nombre"), t.tiempo && h("small", {}, t.tiempo), (t.referencia || t.telefono) && h("small", {}, "Referencia: " + [t.referencia, t.telefono].filter(Boolean).join(" · ")))))]),
       h("section", { class: "panel" }, h("h2", {}, "Historial"), hist)),

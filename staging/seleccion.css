@@ -81,3 +81,5 @@ th.marcar{text-align:center}
 .barra-grupo .perder{width:100%;margin-left:0;flex-wrap:nowrap}.barra-grupo .perder select{min-width:0;flex:1}.barra-grupo .perder .btn{flex:none}
 }
 .consultas .fila{align-items:center;gap:8px}.consultas input,.consultas select{max-width:190px}
+.dotacion{display:grid;gap:14px}.dotacion h2{margin:0}.dotacion>.fila{align-items:center}
+.prendas{display:grid;gap:14px}.prenda{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1fr) minmax(0,1fr);gap:12px;align-items:end}.prenda input,.prenda select{width:100%;min-width:0}
