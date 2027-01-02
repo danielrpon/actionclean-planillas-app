@@ -1,0 +1,31 @@
+/* Selección: extiende admin.css y comercial.css. Los pasos vienen del prototipo aprobado (docs/vinculacion). */
+.pasos{list-style:none;margin:0 0 18px;padding:6px 22px;background:var(--papel);border-radius:14px;box-shadow:0 1px 2px rgba(27,26,46,.06)}
+.paso{display:grid;grid-template-columns:28px minmax(0,1fr);gap:14px;padding:16px 0;border-bottom:1px solid var(--linea)}
+.paso:last-child{border-bottom:0}
+.marca-paso{display:grid;place-items:center;width:28px;height:28px;border-radius:50%;font-size:13px;font-weight:700;border:1.5px solid #CDD1DD;color:var(--suave);font-variant-numeric:tabular-nums}
+.marca-paso svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:2.6;stroke-linecap:round;stroke-linejoin:round}
+.paso[data-e=hecho] .marca-paso{background:var(--ok-bg);border-color:transparent;color:var(--ok)}
+.paso[data-e=actual] .marca-paso{background:var(--azul);border-color:var(--azul);color:#fff}
+.paso h2{font-size:16px;line-height:28px}
+.paso[data-e=espera] h2{color:var(--suave);font-weight:600}
+.paso .trabajo{margin-top:12px;gap:16px}
+.checks{display:grid;gap:4px}
+.check{display:flex;align-items:center;gap:10px;min-height:40px;font-weight:600;cursor:pointer}
+.check input{width:20px;height:20px;min-height:0;flex:none;margin:0;accent-color:var(--azul)}
+.nota.rev{background:var(--rev-bg);color:#6B4600}
+.nota p+p{margin-top:4px}
+.mensaje-clara textarea{width:100%;min-height:170px}
+.mensaje-clara .fila{margin-top:10px}
+.enlace-nuevo{display:grid;gap:12px}
+.enlace-nuevo input{width:100%}
+.trabajos{list-style:none;padding:0;display:grid;gap:12px}
+.trabajos small{display:block;color:var(--suave)}
+.panel dl{grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:14px 18px}
+.panel dl+h3{margin-top:18px}
+.panel h3{font-size:14px;margin-bottom:8px}
+@media (max-width:760px){.pasos{padding:4px 14px}}
+.paso .trabajo>.btn{align-self:flex-start}
+.paso .perder{margin-left:0;flex-wrap:nowrap;max-width:100%}
+.paso .perder select{min-width:0;flex:1 1 auto}
+.paso .perder .btn{flex:none}
+@media (max-width:760px){.paso .perder{width:100%}}

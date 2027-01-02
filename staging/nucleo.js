@@ -2,7 +2,7 @@
    Nunca innerHTML con datos: el DOM se arma con h(). La llave es la publicable; los permisos viven en la base (RLS). */
 "use strict";
 
-const VERSION = "i1.0.1";
+const VERSION = "i1.1.0";
 const ENTORNOS = {
   staging: { nombre: "Pruebas", url: "https://yunevkubrndtccgocwfg.supabase.co", llave: "sb_publishable_zkDa9TL99nHBMzTDPW4FRA_m7fEx2cq" },
   produccion: null,

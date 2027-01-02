@@ -1,0 +1,38 @@
+/* Solicitud de empleo: extiende estilos.css (mismo mundo de la app de la empleada). */
+.prueba{background:var(--rev-bg);color:#5C3C00;text-align:center;font-size:15px;font-weight:700;padding:8px 16px}
+.avance{margin-top:10px}
+.avance p{font-size:15px;color:var(--suave);font-variant-numeric:tabular-nums}
+progress{appearance:none;-webkit-appearance:none;display:block;width:100%;height:6px;margin-top:6px;border:0;border-radius:3px;background:var(--linea);overflow:hidden}
+progress::-webkit-progress-bar{background:var(--linea)}
+progress::-webkit-progress-value{background:var(--azul);transition:width 240ms var(--ease-out)}
+progress::-moz-progress-bar{background:var(--azul)}
+h1:focus{outline:none}
+.campo select{display:block;width:100%;margin-top:8px;height:58px;border-radius:12px;border:1.5px solid #CDD1DD;background:var(--papel);padding:0 14px;font:inherit;font-size:18px;color:var(--tinta)}
+.campo select:focus{outline:none;border-color:var(--azul);box-shadow:0 0 0 4px rgba(31,122,192,.16)}
+.campo input[type=file]{height:auto;padding:14px 12px;font-size:16px}
+fieldset{border:0;padding:0;min-width:0;margin-top:24px}
+legend{font-size:16px;font-weight:700;padding:0}
+fieldset .ayuda{color:var(--suave);font-size:15px;margin-top:2px}
+.opciones{display:grid;gap:8px;margin-top:10px}
+.opcion{display:flex;align-items:center;gap:12px;min-height:56px;border-radius:12px;border:1.5px solid #CDD1DD;padding:8px 14px;font-size:17px;line-height:1.3;cursor:pointer;-webkit-tap-highlight-color:transparent;transition:border-color 150ms ease,background-color 150ms ease}
+.opcion input{appearance:none;-webkit-appearance:none;width:24px;height:24px;flex:none;margin:0;border:2px solid #7B7F96;background:var(--papel) center/16px no-repeat;transition:background-color 150ms ease,border-color 150ms ease}
+.opcion input[type=radio]{border-radius:50%}
+.opcion input[type=checkbox]{border-radius:6px}
+.opcion input:checked{border-color:var(--azul);background-color:var(--azul)}
+.opcion input[type=radio]:checked{box-shadow:inset 0 0 0 4px var(--papel)}
+.opcion input[type=checkbox]:checked{background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='white' stroke-width='3.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 12.5l4.5 4.5L19 7.5'/%3E%3C/svg%3E")}
+.opcion:has(input:checked){border-color:var(--azul);background:#EEF5FB}
+.opcion:has(input:focus-visible){outline:3px solid var(--cian);outline-offset:2px}
+.opcion input:focus-visible{outline:none}
+[data-mal] .opcion,[data-mal] input:not([type=radio]):not([type=checkbox]),[data-mal] select{border-color:var(--mal)}
+.mal{color:var(--mal);font-weight:600;font-size:15px;margin-top:6px}
+.privacidad{margin-top:16px;display:grid;gap:12px;font-size:17px}
+.privacidad ul{padding-left:20px;display:grid;gap:6px}
+.privacidad a{color:var(--azul)}
+.codigo{font-size:32px;font-weight:700;letter-spacing:-.01em;font-variant-numeric:tabular-nums;margin-top:8px}
+#f-error{text-align:center}
+@media (prefers-reduced-motion:reduce){progress::-webkit-progress-value{transition:none}}
+.campo input,.campo select{font-size:18px;font-weight:400;letter-spacing:0}
+.otro-trabajo{margin-top:20px;border-top:1px solid var(--linea)}
+.otro-trabajo summary{display:flex;align-items:center;min-height:56px;font-weight:700;color:var(--azul);cursor:pointer}
+.otro-trabajo fieldset{margin-top:4px}

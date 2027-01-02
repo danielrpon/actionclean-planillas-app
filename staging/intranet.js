@@ -5,17 +5,19 @@
 const Intranet = (() => {
 const MODULOS = {
   comercial: { obj: Comercial, vistas: { leads: "Leads de Beto", solicitudes: "Solicitudes" } },
+  seleccion: { obj: Seleccion, vistas: { aspirantes: "Aspirantes" } },
   programacion: { obj: Programacion, vistas: { pendientes: "Pendientes", jornadas: "Jornadas", empleadas: "Empleadas", centros: "Centros" } },
 };
-const ROLES = { admin: "Administración", comercial: "Comercial", operaciones: "Operaciones" };
-const DE_ROL = { admin: ["comercial", "programacion"], comercial: ["comercial"], operaciones: ["programacion"] };
+const ROLES = { admin: "Administración", comercial: "Comercial", operaciones: "Operaciones", rrhh: "Recursos Humanos" };
+const AREA = { comercial: "Comercial", programacion: "Programación", seleccion: "Selección" };
+const DE_ROL = { admin: ["comercial", "seleccion", "programacion"], comercial: ["comercial"], operaciones: ["programacion"], rrhh: ["seleccion"] };
 const NOMBRE = Object.assign({}, ...Object.values(MODULOS).map((m) => m.vistas));
 const LLAVE = `ac-intranet-${ES_STAGING ? "staging" : "prod"}`, DESTINO = LLAVE + "-destino";
 const TOPE_INICIO = 6, FRESCO = 60000;
 let ultima = null, yo = null, rol = null, mods = [], cargadoEn = 0;
 
 const moduloDe = (v) => Object.keys(MODULOS).find((k) => v in MODULOS[k].vistas);
-const vistaDe = (r) => /^lead=\d+$/.test(r) ? "leads" : r;
+const vistaDe = (r) => /^lead=\d+$/.test(r) ? "leads" : /^aspirante=[0-9a-f-]{36}$/.test(r) ? "aspirantes" : r;
 const leer = (k) => { try { return localStorage.getItem(k); } catch { return null; } };
 const guardar = (k, v) => { try { v == null ? localStorage.removeItem(k) : localStorage.setItem(k, v); } catch { /* navegación privada */ } };
 
@@ -109,7 +111,7 @@ function pintar() {
   document.querySelectorAll(".vista").forEach((s) => { s.hidden = !(fija && s.id === "vista-" + v); });
   const din = $("vista-dinamica"); din.hidden = fija;
   if (fija) { din.replaceChildren(); Programacion.pintar(v); }
-  else din.replaceChildren(...(!permitido ? vSinAcceso() : v === "inicio" ? vInicio() : Comercial.vista(r)).flat().filter(Boolean));
+  else din.replaceChildren(...(!permitido ? vSinAcceso() : v === "inicio" ? vInicio() : MODULOS[m].obj.vista(r)).flat().filter(Boolean));
   document.title = `${v === "inicio" ? "Inicio" : NOMBRE[v]} · Intranet · Action Clean`;
   if (v === "inicio" && Date.now() - cargadoEn > FRESCO) refrescar();
 }
@@ -145,10 +147,10 @@ function vInicio() {
   const ts = tareas(), urg = ts.filter((x) => x.e === "rojo").length, fallos = mods.filter((m) => MODULOS[m].obj.fallo());
   return [h("header", { class: "cab" }, h("div", {}, h("h1", {}, "Inicio"), h("p", { class: "sub" }, `${hoy.charAt(0).toUpperCase() + hoy.slice(1)} · ${yo.nombre}`),
     ts.length > 0 && h("p", { class: "sub" }, `${plural(ts.length, "pendiente", "pendientes")}${urg ? `, ${plural(urg, "urgente", "urgentes")}` : ""}. De lo más urgente a lo que puede esperar.`))),
-    fallos.length > 0 && h("p", { class: "nota mal" }, `No se pudo cargar ${fallos.map((m) => ({ comercial: "Comercial", programacion: "Programación" })[m]).join(" ni ")}. `, h("button", { class: "enlace", type: "button", onclick: refrescar }, "Reintentar")),
+    fallos.length > 0 && h("p", { class: "nota mal" }, `No se pudo cargar ${fallos.map((m) => AREA[m]).join(" ni ")}. `, h("button", { class: "enlace", type: "button", onclick: refrescar }, "Reintentar")),
     // Una lista por área: así los leads no esconden las marcas, ni al revés.
     [...mods].reverse().map((m) => {
-      const mias = ts.filter((x) => moduloDe(x.k) === m), t = m === "comercial" ? "Comercial" : "Programación", primera = Object.keys(MODULOS[m].vistas)[0];
+      const mias = ts.filter((x) => moduloDe(x.k) === m), t = AREA[m], primera = Object.keys(MODULOS[m].vistas)[0];
       if (MODULOS[m].obj.fallo()) return null;
       return h("section", { class: "bandeja", "aria-labelledby": "t-" + m }, h("div", { class: "bandeja-cab" }, h("h2", { id: "t-" + m }, t), h("span", { class: "detalle" }, mias.length ? plural(mias.length, "pendiente", "pendientes") : "")),
         h("ol", { class: "tareas-lista" }, mias.length ? mias.slice(0, TOPE_INICIO).map(filaTarea) : h("li", { class: "vacio" }, h("b", {}, "Nada pendiente por ahora"), "Cuando algo necesite su acción, aparece aquí."),
@@ -162,7 +164,7 @@ const dlg = $("buscador"), q = $("q"), res = $("resultados");
 let items = [], activo = 0, fuentes = [];
 function armarFuentes() {
   const L = [{ g: "Ir a", t: "Inicio", ruta: "inicio" }];
-  for (const m of mods) for (const [v, t] of Object.entries(MODULOS[m].vistas)) L.push({ g: "Ir a", t, d: m === "comercial" ? "Comercial" : "Programación", ruta: v });
+  for (const m of mods) for (const [v, t] of Object.entries(MODULOS[m].vistas)) L.push({ g: "Ir a", t, d: AREA[m], ruta: v });
   for (const m of mods) L.push(...MODULOS[m].obj.buscables());
   return L.map((x) => ({ ...x, n: norm([x.t, x.d, x.k].join(" ")) }));
 }
@@ -175,7 +177,7 @@ function marcar(i) {
 function elegir(i) { const x = items[i]; if (!x) return; dlg.close(); x.run ? x.run() : ir(x.ruta); }
 function filtrar() {
   const v = norm(q.value).trim(), palabras = v.split(/\s+/), lista = v ? fuentes.filter((x) => palabras.every((p) => x.n.includes(p))) : fuentes.filter((x) => x.g === "Ir a");
-  const grupos = ["Ir a", "Empleadas", "Centros", "Leads", "Solicitudes"].map((g) => [g, lista.filter((x) => x.g === g).slice(0, v ? 6 : 10)]).filter(([, l]) => l.length);
+  const grupos = ["Ir a", "Aspirantes", "Empleadas", "Centros", "Leads", "Solicitudes"].map((g) => [g, lista.filter((x) => x.g === g).slice(0, v ? 6 : 10)]).filter(([, l]) => l.length);
   items = grupos.flatMap(([, l]) => l); activo = 0;
   res.replaceChildren(...(items.length ? grupos.map(([g, l]) => h("div", { class: "res-grupo", role: "group", "aria-label": g }, h("p", { class: "res-cab", "aria-hidden": "true" }, g),
     l.map((x) => { const i = items.indexOf(x); return h("div", { class: "res-item", id: "r" + i, role: "option", "aria-selected": String(i === 0), onclick: () => elegir(i), onpointermove: () => { if (activo !== i) marcar(i); } }, h("b", {}, x.t), x.d && h("small", {}, x.d)); })))
