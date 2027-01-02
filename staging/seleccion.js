@@ -17,7 +17,9 @@ const GUIA = {
   trato: ["Cuéntame de una ocasión en la que alguien te habló mal en el trabajo o en otro lugar. ¿Cómo respondiste?", "Respondió con agresión o se fue", "Aguantó, sin resolver", "Mantuvo la calma y buscó solución o apoyo"],
   instrucciones: ["Cuéntame de una ocasión en la que te explicaron algo nuevo y no lo entendiste. ¿Qué hiciste?", "Lo hizo a su manera, sin preguntar", "Preguntó cuando ya había empezado o se equivocó", "Preguntó antes de empezar y confirmó que había entendido"],
 };
-const ENTIDADES = [["policia", "Policía Nacional", "https://antecedentes.policia.gov.co:7005/WebJudicial/"], ["procuraduria", "Procuraduría", "https://www.procuraduria.gov.co/Pages/Consulta-de-Antecedentes.aspx"], ["contraloria", "Contraloría", "https://www.contraloria.gov.co/web/guest/persona-natural"]];
+const ENTIDADES = [["policia", "Policía Nacional", "https://antecedentes.policia.gov.co:7005/WebJudicial/"]];
+const ADRES = "https://www.adres.gov.co/consulte-su-eps";
+const EPS = ["EPS SURA", "Nueva EPS", "Salud Total", "Savia Salud", "Sanitas", "Coosalud"];
 const ARCHIVOS = [["cedula_frente", "Documento, por delante"], ["cedula_reverso", "Documento, por detrás"], ["eps", "Certificado de EPS"], ["pension", "Certificado de pensión"], ["alimentos", "Manipulación de alimentos"], ["alturas", "Trabajo en alturas"]];
 const TXT = {
   tipo_doc: { CC: "Cédula", CE: "Cédula de extranjería", PPT: "PPT", PA: "Pasaporte" },
@@ -35,7 +37,7 @@ const TXT = {
 const ERRORES = { sin_permiso: "Su cuenta no tiene permiso para esto.", etapa_cambio: "Esta solicitud ya cambió de etapa. Se actualizó la pantalla.", fecha_invalida: "Elija una fecha desde mañana.", dia_invalido: "Las entrevistas son los miércoles. Si es festivo, el jueves.", sin_cupo: "Ese día ya tiene 10 personas. Elija otro miércoles.", modalidad_requerida: "Elija si es presencial o virtual.", lugar_requerido: "Escriba el lugar o el enlace.", sin_cita: "Primero guarde la cita.", notas_requeridas: "Falta calificar una de las cuatro preguntas.", razon_requerida: "Escriba la razón para continuar.", sin_respuestas: "La persona no ha respondido el cuestionario.", sin_autorizacion_consultas: "La persona no ha autorizado las consultas. Puede hacerlo en el enlace de certificados.", certificados_incompletos: "Falta un certificado que se lea bien. Devuelva la etapa para pedirlo.", cliente_requerido: "Escriba el nombre del cliente.", sin_autorizacion_cliente: "La persona no autorizó compartir sus datos con el cliente. Pídale la autorización antes.", restriccion_sin_revisar: "SST debe revisar las restricciones antes de continuar.", examen_invalido: "Elija el concepto del examen.", motivo_requerido: "Elija el motivo." };
 const cargos = (s) => s.cargo.split(",").map((c) => TXT.cargo[c]).join(", ");
 const errorTexto = (e) => { const m = (e && e.message) || ""; for (const [k, v] of Object.entries(ERRORES)) if (m.includes(k)) return v; return "No se pudo guardar. Intente de nuevo."; };
-const ui = { filtro: "hacer", etapa: "", buscar: "", marcadas: new Set(), aviso: null };
+const ui = { filtro: "hacer", etapa: "", buscar: "", marcadas: new Set(), aviso: null, cambiar: "" };
 let filas = [], falla = false, enlaceNuevo = null, cupos = {};
 const enlaceTarea = {};    // solo en memoria: el token en claro no se guarda
 
@@ -70,7 +72,10 @@ const YO = "Recursos Humanos", PERSONA = "La persona";
 const consultas = (s) => s.pasos.requisitos?.consultas || {};
 const archivo = (s, k) => s._arch.find((a) => a.tipo === k);
 const afiliar = (s, k) => s.pasos.requisitos?.["afiliar_" + k];
-const obligatorios = (s) => ["cedula_frente", ...(s.tipo_doc === "PA" ? [] : ["cedula_reverso"]), "eps", "pension"];
+const epsDe = (s) => s.pasos.requisitos?.eps, pideEps = (s) => epsDe(s)?.aparece === false;
+const faltaEps = (s) => !epsDe(s) && !afiliar(s, "eps") && archivo(s, "eps")?.estado !== "bien";   // sin consultar en la ADRES
+// La EPS solo se le pide a quien no aparece en la ADRES.
+const obligatorios = (s) => ["cedula_frente", ...(s.tipo_doc === "PA" ? [] : ["cedula_reverso"]), ...(pideEps(s) ? ["eps"] : []), "pension"];
 const faltanArchivos = (s) => obligatorios(s).filter((k) => !afiliar(s, k) && (!archivo(s, k) || archivo(s, k).estado === "repetir"));
 /* Qué sigue, quién responde y hasta cuándo. */
 function siguiente(s) {
@@ -81,8 +86,8 @@ function siguiente(s) {
   if (s.etapa === "revision") return mio("Revisar los mínimos", sumarHabiles(desde, 1));
   if (s.etapa === "cuestionario") return p.total == null ? suyo("Espera el cuestionario", mas(desde, 3)) : mio("Confirmar: quedó por debajo", sumarHabiles(desde, 1));
   if (s.etapa === "requisitos") {
-    const porLeer = s._arch.some((a) => a.estado === "por_revisar"), porConsultar = s.aut_consultas_en && ENTIDADES.some(([k]) => !consultas(s)[k]);
-    if (porConsultar) return mio("Consultar antecedentes", sumarHabiles(desde, 2));
+    const porLeer = s._arch.some((a) => a.estado === "por_revisar"), porConsultar = s.aut_consultas_en && (faltaEps(s) || ENTIDADES.some(([k]) => !consultas(s)[k]));
+    if (porConsultar) return mio("Consultar Policía y ADRES", sumarHabiles(desde, 2));
     if (porLeer && !faltanArchivos(s).length) return mio("Revisar los certificados", sumarHabiles(diaBog(s._arch.map((a) => a.subido_en).sort().at(-1)), 1));
     return suyo(s.aut_consultas_en ? "Espera los certificados" : "Falta autorizar consultas", mas(desde, 3));
   }
@@ -142,13 +147,13 @@ function franja() {
     ETAPAS.map(([k, t]) => { const g = en(k), n = g.filter((s) => s._sig.lista === "hacer").length; return h("button", { type: "button", "aria-pressed": String(ui.etapa === k), onclick: () => irEtapa(k) }, h("b", {}, g.length), h("span", {}, t), n > 0 && h("small", {}, `${n} por hacer`)); }));
 }
 const pts = (s) => s.pasos.cuestionario?.puntos ? [`${s.pasos.cuestionario.total} de 20`, h("small", {}, `Seguridad: ${s.pasos.cuestionario.puntos.seguridad} de 6`)] : "Sin responder";
-const antecedentes = (s) => { const c = ENTIDADES.map(([k]) => consultas(s)[k]?.estado); return c.includes("por_revisar") ? chip("amarillo", "Por revisar") : c.every(Boolean) ? "Sin registro" : `${c.filter(Boolean).length} de 3 consultados`; };
+const antecedentes = (s) => { const c = ENTIDADES.map(([k]) => consultas(s)[k]?.estado); return c.includes("por_revisar") ? chip("amarillo", "Aparece un registro") : c.every(Boolean) ? chip("verde", "Sin antecedentes") : "Sin consultar"; };
 const porRevisar = (s) => Object.values(consultas(s)).some((c) => c.estado === "por_revisar");
 const esperaEnlace = (s) => (s.etapa === "cuestionario" && s.pasos.cuestionario?.total == null) || (s.etapa === "requisitos" && (!s.aut_consultas_en || faltanArchivos(s).length > 0));
 const COL = {
   vive: ["Vive en", (s) => [s.municipio, h("small", {}, s.datos.barrio)]], horarios: ["Horarios", (s) => [lista("disponibilidad", s.datos.disponibilidad), h("small", {}, "Empieza: " + TXT.desde[s.datos.desde].toLowerCase())]],
   avisos: ["Avisos", (s) => s.avisos.length ? [s.avisos.includes("duplicada") && chip("amarillo", "Cédula repetida"), " ", s.avisos.includes("trabajo_antes") && chip("amarillo", "Ya trabajó aquí")] : "Sin avisos"],
-  puntaje: ["Cuestionario", pts], certificados: ["Certificados", (s) => `${obligatorios(s).length - faltanArchivos(s).length} de ${obligatorios(s).length} recibidos`], antecedentes: ["Antecedentes", antecedentes], experiencia: ["Experiencia", (s) => TXT.experiencia[s.datos.experiencia]],
+  puntaje: ["Cuestionario", pts], certificados: ["Certificados", (s) => `${obligatorios(s).length - faltanArchivos(s).length} de ${obligatorios(s).length} recibidos`], antecedentes: ["Policía", antecedentes], eps: ["EPS", (s) => epsDe(s)?.nombre || (afiliar(s, "eps") ? `Por afiliar: ${afiliar(s, "eps")}` : pideEps(s) ? "No aparece en ADRES" : "Sin consultar")], experiencia: ["Experiencia", (s) => TXT.experiencia[s.datos.experiencia]],
   cita: ["Cita", (s) => s.pasos.entrevista?.cuando ? [fHora(s.pasos.entrevista.cuando), h("small", {}, s.pasos.entrevista.modalidad === "virtual" ? "Virtual" : "Presencial")] : "Sin citar"], cliente: ["Cliente", (s) => s.pasos.cliente?.cliente || "Sin definir"], celular: ["Celular", (s) => s.celular],
 };
 const conClara = { t: "Enviar enlace con Clara", sirve: (s) => !!s.conversacion_id && esperaEnlace(s), hacer: async (s) => { const { data, error } = await sb.rpc("sel_crear_acceso", { p_id: s.id }); if (error) return errorTexto(error); enlaceTarea[s.id + s.etapa] = new URL("proceso.html", location.href.split("#")[0]).href + "#" + data; const x = await mandar(s, textoClara(s)); return x.resultado === "ok" ? null : NO_ENVIO[x.resultado] || "No se pudo enviar. Intente de nuevo."; }, listo: (n) => n === 1 ? "Clara envió el mensaje a 1 persona." : `Clara envió el mensaje a ${n} personas.` };
@@ -157,7 +162,7 @@ const pasar = (t, sirve, listo, sigue) => ({ t, sirve, listo, sigue, cerrar: tru
 const EN_ETAPA = {
   revision: { ayuda: "Marque a quienes cumplen edad, zona y horarios. Quienes tienen avisos se revisan en su ficha.", cols: ["vive", "horarios", "avisos"], grupo: pasar("Cumplen los mínimos", (s) => !s.avisos.length, (n) => n === 1 ? "1 persona pasó al cuestionario. Falta enviarle el enlace." : `${n} personas pasaron al cuestionario. Falta enviarles el enlace.`, "cuestionario") },
   cuestionario: { ayuda: "Marque a quienes les va a enviar el cuestionario. Quien no ha hablado con Clara no tiene casilla: su mensaje se copia desde la ficha.", cols: ["puntaje", "celular"], grupo: conClara },
-  requisitos: { ayuda: "Los antecedentes y los certificados se revisan en la ficha. Aquí puede volver a pedir lo que falta.", cols: ["certificados", "antecedentes"], grupo: conClara },
+  requisitos: { ayuda: "Policía, ADRES y los certificados se revisan en la ficha. Aquí puede volver a pedir lo que falta.", cols: ["antecedentes", "eps", "certificados"], grupo: conClara },
   preseleccion: { ayuda: "Marque a quienes va a citar. Quienes tienen un antecedente por revisar se deciden en su ficha.", cols: ["puntaje", "experiencia", "antecedentes"], grupo: pasar("Citar a entrevista", (s) => !porRevisar(s), (n) => n === 1 ? "1 persona pasó a entrevista. Falta guardar su cita." : `${n} personas pasaron a entrevista. Falta guardar cada cita.`, "entrevista") },
   entrevista: { ayuda: "La cita y la calificación se registran en la ficha de cada persona.", cols: ["cita", "puntaje"] },
   cliente: { ayuda: "La respuesta del cliente se registra en la ficha de cada persona.", cols: ["cliente", "vive"] },
@@ -237,12 +242,25 @@ const TRABAJO = {
   },
   requisitos(s, p) {
     const c = consultas(s);
-    return [h("h3", {}, "Antecedentes"), !s.aut_consultas_en && h("p", { class: "nota rev" }, "La persona no ha autorizado las consultas. Puede hacerlo en el mismo enlace de los certificados."),
-      h("p", { class: "detalle" }, `Consulte con ${TXT.tipo_doc[s.tipo_doc]} ${s.documento}. Guarde solo el resultado, no el detalle. Un registro no descarta a nadie: se revisa antes de citar.`),
-      h("ul", { class: "renglones" }, ENTIDADES.map(([k, t, u]) => h("li", {}, h("span", {}, h("a", { href: u, target: "_blank", rel: "noopener noreferrer" }, t), c[k] && h("small", {}, `Consultada el ${fDia(c[k].en)}`)),
-        sel([["", "Sin consultar"], ["sin_registro", "Sin registro"], ["por_revisar", "Por revisar"]], c[k]?.estado, { "aria-label": `Resultado de ${t}`, disabled: !s.aut_consultas_en, onchange: (ev) => ev.target.value ? mover(s, "consulta", { entidad: k, estado: ev.target.value }, "Resultado guardado.", ev.target) : pintar() })))),
+    const E = epsDe(s), clave = (k) => s.id + k, cambiando = (k) => ui.cambiar === clave(k);
+    const cambiar = (k) => h("button", { type: "button", class: "enlace chico", onclick: () => { ui.cambiar = clave(k); pintar(); } }, "Cambiar");
+    const pol = (estado) => (ev) => { ui.cambiar = ""; mover(s, "consulta", { entidad: "policia", estado }, "Resultado guardado.", ev.currentTarget); };
+    const guardarEps = async (v, b, ok) => { b.disabled = true; ui.cambiar = ""; const { error } = await sb.rpc("sel_guardar_eps", { p_id: s.id, p_eps: v }); toast(error ? errorTexto(error) : ok, error ? "error" : undefined); await cargar(); pintar(); };
+    const otra = h("input", { type: "text", maxlength: 80, placeholder: "Nombre de la EPS", "aria-label": "Nombre de la EPS", hidden: true });
+    const cual = sel([["", "Elija la EPS"], ...EPS.map((x) => [x, x]), ["otra", "Otra"]], "", { "aria-label": "EPS que muestra la ADRES", disabled: !s.aut_consultas_en, onchange: () => { otra.hidden = cual.value !== "otra"; if (!otra.hidden) otra.focus(); } });
+    const preguntar = async (ev) => { const b = ev.currentTarget; b.disabled = true; const x = await conClara.hacer(s); toast(x || "Clara le preguntó por su EPS.", x ? "error" : undefined); pintar(); };
+    return [h("h3", {}, "Consultas"), !s.aut_consultas_en && h("p", { class: "nota rev" }, "La persona no ha autorizado las consultas. Puede hacerlo en el mismo enlace de los certificados."),
+      h("p", { class: "detalle" }, `Abra cada página, consulte con ${TXT.tipo_doc[s.tipo_doc]} ${s.documento} y toque el resultado.`),
+      h("ul", { class: "renglones consultas" }, ENTIDADES.map(([k, t, u]) => h("li", {}, h("span", {}, h("a", { href: u, target: "_blank", rel: "noopener noreferrer" }, t), h("small", {}, c[k] ? `Consultada el ${fDia(c[k].en)}` : "Antecedentes judiciales")),
+        c[k] && !cambiando(k) ? h("span", { class: "fila" }, c[k].estado === "sin_registro" ? chip("verde", "Sin antecedentes") : chip("amarillo", "Aparece un registro"), cambiar(k))
+          : h("span", { class: "fila" }, btn("Sin antecedentes", pol("sin_registro"), "sec"), btn("Aparece un registro", pol("por_revisar"), "sec")))),
+        h("li", {}, h("span", {}, h("a", { href: ADRES, target: "_blank", rel: "noopener noreferrer" }, "ADRES"), h("small", {}, E ? `Consultada el ${fDia(E.en)}` : "EPS de la persona")),
+          E && !cambiando("eps") ? h("span", { class: "fila" }, E.aparece ? chip("verde", E.nombre) : chip("amarillo", "No aparece"), cambiar("eps"))
+            : h("span", { class: "fila" }, cual, otra, btn("Guardar", (ev) => { const v = cual.value === "otra" ? otra.value.trim() : cual.value; if (!v) { (cual.value === "otra" ? otra : cual).focus(); return toast("Elija la EPS.", "error"); } guardarEps(v, ev.currentTarget, "EPS guardada."); }, "sec"), btn("No aparece", (ev) => guardarEps("", ev.currentTarget, "Guardado. Falta preguntarle a la persona."), "sec")))),
+      c.policia?.estado === "por_revisar" && h("p", { class: "detalle" }, "No anote el detalle del registro. No descarta a nadie: se revisa antes de citar."),
+      pideEps(s) && faltanArchivos(s).includes("eps") && h("div", { class: "fila" }, h("p", { class: "detalle" }, s.conversacion_id ? "Falta preguntarle cuál es su EPS o a cuál se quiere afiliar." : "Falta preguntarle su EPS. Prepare el mensaje más abajo y cópielo."), s.conversacion_id && btn("Preguntarle con Clara", preguntar)),
       h("h3", {}, "Certificados"),
-      h("ul", { class: "renglones" }, ARCHIVOS.filter(([k]) => obligatorios(s).includes(k) || archivo(s, k)).map(([k, t]) => { const a = archivo(s, k), af = afiliar(s, k);
+      h("ul", { class: "renglones" }, ARCHIVOS.filter(([k]) => obligatorios(s).includes(k) || archivo(s, k) || afiliar(s, k)).map(([k, t]) => { const a = archivo(s, k), af = afiliar(s, k);
         return h("li", {}, h("span", {}, t, h("small", {}, af ? (af === "No sabe cuál elegir" ? "Nunca ha tenido. Necesita que le expliquen las opciones" : `Nunca ha tenido. Quiere afiliarse a ${af}`) : !a ? "No ha llegado" : { por_revisar: "Por revisar", bien: "Se lee bien", repetir: "Se pidió repetir" }[a.estado])),
           a && h("span", { class: "fila" }, btn("Ver", verArchivo("documentos-aspirantes", a.ruta), "sec"), a.estado !== "bien" && btn("Se lee bien", (ev) => mover(s, "archivo", { tipo: k, estado: "bien" }, "Certificado revisado.", ev.currentTarget), "sec"), a.estado === "por_revisar" && btn("No se lee", (ev) => mover(s, "archivo", { tipo: k, estado: "repetir" }, "Falta pedirle que lo repita.", ev.currentTarget), "sec"))); })),
       h("p", { class: "detalle" }, "Cuando todo esté completo pasa sola a la decisión de citar."), h("div", { class: "fila" }, cierre(s))];
@@ -250,7 +268,7 @@ const TRABAJO = {
   preseleccion(s) {
     const q = s.pasos.cuestionario || {}, alerta = ENTIDADES.filter(([k]) => consultas(s)[k]?.estado === "por_revisar").map((x) => x[1]), z = h("input", { type: "text", maxlength: 300 });
     return [q.total != null && puntaje(q), q.razon && h("p", { class: "detalle" }, `Siguió por debajo del mínimo. Razón: ${q.razon}`),
-      alerta.length > 0 && h("p", { class: "nota rev" }, `Por revisar en ${alerta.join(" y ")}. Mire si tiene relación con el cargo y escuche a la persona antes de decidir.`),
+      alerta.length > 0 && h("p", { class: "nota rev" }, `Aparece un registro en ${alerta.join(" y ")}. Mire si tiene relación con el cargo y escuche a la persona antes de decidir.`),
       alerta.length > 0 && campo("Razón para citar", z),
       h("div", { class: "fila" }, btn("Citar a entrevista", (ev) => mover(s, "pasa", { razon: z.value }, "Ahora elija el miércoles.", ev.currentTarget)), cierre(s))];
   },
@@ -280,7 +298,7 @@ function resumen(s, k) {
   const p = s.pasos[k] || {};
   if (p.no_aplica) return "No requiere aprobación.";
   if (k === "cuestionario") return p.total == null ? "Sin respuestas." : `${p.total} de 20 puntos.${p.razon ? ` Siguió con esta razón: ${p.razon}` : ""}`;
-  if (k === "requisitos") { const x = ENTIDADES.filter(([e]) => consultas(s)[e]?.estado === "por_revisar").length; return `Certificados completos. Antecedentes: ${x ? `${x} por revisar` : "sin registro"}.`; }
+  if (k === "requisitos") { const x = ENTIDADES.filter(([e]) => consultas(s)[e]?.estado === "por_revisar").length; return `Certificados completos. Policía: ${x ? "aparece un registro" : "sin antecedentes"}. EPS: ${epsDe(s)?.nombre || afiliar(s, "eps") || "con certificado"}.`; }
   if (k === "preseleccion") return p.razon ? `Se citó con esta razón: ${p.razon}` : "Se decidió citar.";
   if (k === "cliente") return `Aprobada por ${p.cliente}.`;
   if (k === "examen") return `Concepto: ${(TXT.examen[p.examen] || "").toLowerCase()}.`;
@@ -298,8 +316,9 @@ function textoClara(s) {
   const n = s.nombres.split(" ")[0], p = s.pasos[s.etapa] || {}, url = enlaceTarea[s.id + s.etapa];
   if (s.estado === "cerrada") return s.motivo_cierre === "Solicitud duplicada" ? "" : `Hola, ${n}. Gracias por tu interés en Action Clean y por el tiempo que le dedicaste a este proceso. En esta ocasión no vamos a continuar con tu solicitud ${s.codigo}. Te deseamos muchos éxitos.`;
   if (s.etapa === "cuestionario" && url) return `Hola, ${n}. Tu solicitud ${s.codigo} sigue en proceso. El siguiente paso son 10 situaciones del trabajo: elige lo que harías. Toma unos 10 minutos y no necesitas experiencia.\n\n${url}\n\nEl enlace es solo tuyo. Tienes 3 días para responder.`;
-  if (s.etapa === "requisitos" && url) { const rep = s._arch.filter((a) => a.estado === "repetir").map((a) => ARCHIVOS.find((x) => x[0] === a.tipo)[1].toLowerCase());
-    return rep.length ? `Hola, ${n}. Esta foto no se alcanza a leer: ${rep.join(", ")}. Por favor súbela otra vez aquí, no por este chat:\n\n${url}` : `¡Vas bien, ${n}! Para agendar tu entrevista necesitamos fotos de tu documento, tu certificado de EPS y el de tu fondo de pensión. Si tienes certificado de manipulación de alimentos o de alturas, agrégalo: suma, pero no es obligatorio.${s.conversacion_id ? "" : "\n\n¿No tienes los certificados? En el enlace te mostramos cómo sacarlos gratis. También sirve una planilla de un trabajo anterior donde se vean tu EPS y tu fondo de pensión."}\n\nSúbelas aquí, no por este chat:\n${url}`; }
+  if (s.etapa === "requisitos" && url) { const rep = s._arch.filter((a) => a.estado === "repetir").map((a) => ARCHIVOS.find((x) => x[0] === a.tipo)[1].toLowerCase()), falta = faltanArchivos(s);
+    if (!rep.length && falta.length === 1 && falta[0] === "eps") return `Hola, ${n}. Consultamos la página oficial y no encontramos tu EPS. Dinos cuál tienes o, si nunca has tenido, a cuál te quieres afiliar. Toma 1 minuto:\n\n${url}`;
+    return rep.length ? `Hola, ${n}. Esta foto no se alcanza a leer: ${rep.join(", ")}. Por favor súbela otra vez aquí, no por este chat:\n\n${url}` : `¡Vas bien, ${n}! Para agendar tu entrevista necesitamos fotos de tu documento por los dos lados y el certificado de tu fondo de pensión${pideEps(s) ? ". También dinos cuál es tu EPS, porque no apareces en la consulta oficial" : ""}. Si tienes certificado de manipulación de alimentos o de alturas, agrégalo: suma, pero no es obligatorio.${s.conversacion_id ? "" : "\n\n¿No tienes el certificado? En el enlace te mostramos cómo sacarlo gratis. También sirve una planilla de un trabajo anterior donde se vea tu fondo."}\n\nSúbelas aquí, no por este chat:\n${url}`; }
   if (s.etapa === "entrevista" && p.cuando) return `Hola, ${n}. Revisamos tu solicitud ${s.codigo} y queremos conocerte.\n\nEntrevista: ${fmt(p.cuando, { weekday: "long", day: "numeric", month: "long", hour: "numeric", minute: "2-digit" })}\n${p.modalidad === "virtual" ? "Enlace" : "Lugar"}: ${p.lugar}\n${p.modalidad === "virtual" ? "Ten a la mano" : "Trae"} tu documento de identidad. La entrevista no tiene ningún costo.\n\n¿Puedes asistir? Responde SÍ, o escríbenos si no puedes ese día.`;
   if (s.etapa === "examen") return `¡Felicitaciones, ${n}! Pasaste la entrevista. El siguiente paso es el examen médico de ingreso, que paga la empresa. Te escribimos con la fecha y el lugar.\n\nTodavía no empieces a trabajar: primero firmas el contrato y te afiliamos.`;
   return "";
@@ -328,11 +347,11 @@ function panelMensaje(s) {
     nota.textContent = NO_ENVIO[x.resultado] || "No se pudo enviar. Intente de nuevo.";
     nota.hidden = false;
   };
-  return h("section", { class: "panel mensaje-clara" }, h("h2", {}, "Mensaje para la persona"), espera && s.conversacion_id && h("p", { class: "detalle" }, s.etapa === "requisitos" ? "Clara lo envía con el botón \"Subir certificados\" en lugar del enlace. Si falta EPS o pensión, manda también la guía." : "Clara lo envía con el botón \"Responder\" en lugar del enlace."), area, h("div", { class: "fila" }, s.conversacion_id && btn("Enviar con Clara", enviar), btn("Copiar mensaje", () => copiar(area.value, "Mensaje copiado."), s.conversacion_id ? "sec" : "")), nota);
+  return h("section", { class: "panel mensaje-clara" }, h("h2", {}, "Mensaje para la persona"), espera && s.conversacion_id && h("p", { class: "detalle" }, s.etapa === "requisitos" ? "Clara lo envía con un botón en lugar del enlace. Si falta el certificado de pensión, manda también la guía." : "Clara lo envía con el botón \"Responder\" en lugar del enlace."), area, h("div", { class: "fila" }, s.conversacion_id && btn("Enviar con Clara", enviar), btn("Copiar mensaje", () => copiar(area.value, "Mensaje copiado."), s.conversacion_id ? "sec" : "")), nota);
 }
 function svgOk() { const s = document.createElementNS("http://www.w3.org/2000/svg", "svg"), q = document.createElementNS("http://www.w3.org/2000/svg", "path"); s.setAttribute("viewBox", "0 0 24 24"); q.setAttribute("d", "m5 12.5 4.5 4.5L19 7.5"); s.append(q); return s; }
-const ACCION = { recibida: "Llegó la solicitud", respondio: "Respondió el cuestionario", archivo: "Certificado", envio_certificados: "Envió los certificados", consulta: "Antecedentes consultados", requisitos_completos: "Requisitos completos", pasa: "Pasó la etapa", no_aplica: "Etapa omitida", citar: "Cita guardada", requiere: "Enviada a aprobación del cliente", cerrar: "No continúa", reabrir: "Reabierta", volver: "Devuelta a la etapa anterior", mensaje: "Mensaje enviado por Clara" };
-const detalleEvento = (e) => e.accion === "archivo" ? `${ARCHIVOS.find((x) => x[0] === e.detalle.tipo)?.[1]}, ${{ bien: "se lee bien", repetir: "se pidió repetir" }[e.detalle.estado] || "recibido"}` : e.accion === "consulta" ? ENTIDADES.find((x) => x[0] === e.detalle.entidad)?.[1] : e.detalle?.motivo || NOMBRE_ETAPA[e.etapa];
+const ACCION = { recibida: "Llegó la solicitud", respondio: "Respondió el cuestionario", archivo: "Certificado", envio_certificados: "Envió los certificados", consulta: "Consulta guardada", requisitos_completos: "Requisitos completos", pasa: "Pasó la etapa", no_aplica: "Etapa omitida", citar: "Cita guardada", requiere: "Enviada a aprobación del cliente", cerrar: "No continúa", reabrir: "Reabierta", volver: "Devuelta a la etapa anterior", mensaje: "Mensaje enviado por Clara" };
+const detalleEvento = (e) => e.accion === "archivo" ? `${ARCHIVOS.find((x) => x[0] === e.detalle.tipo)?.[1]}, ${{ bien: "se lee bien", repetir: "se pidió repetir" }[e.detalle.estado] || "recibido"}` : e.accion === "consulta" ? ({ policia: "Policía Nacional", adres: "EPS en la ADRES", procuraduria: "Procuraduría", contraloria: "Contraloría" })[e.detalle.entidad] : e.detalle?.motivo || NOMBRE_ETAPA[e.etapa];
 function vFicha(id) {
   const s = filas.find((x) => x.id === id), miga = h("p", { class: "miga" }, h("a", { href: "#aspirantes" }, "‹ Aspirantes"));
   if (!s) return [miga, h("div", { class: "vacio" }, h("b", {}, "Esa solicitud no existe"), "Vuelva a la lista.")];

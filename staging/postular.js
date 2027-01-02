@@ -67,7 +67,7 @@
     const id = "c" + ++n;
     if (c.tipo === "privacidad") return h("div", { class: "privacidad" },
       h("p", {}, "Action Clean S.A.S. (NIT 900.078.033-3) necesita tu autorización para:"),
-      h("ol", {}, h("li", {}, "Evaluar tu solicitud, verificar tus referencias y contactarte."), h("li", {}, "Consultar tus antecedentes en las páginas de la Policía Nacional, la Procuraduría y la Contraloría. Un registro no te descarta automáticamente y puedes explicar tu caso."), h("li", {}, "Compartir tu nombre, documento y experiencia con el cliente donde trabajarías, solo si él debe aprobarte.")),
+      h("ol", {}, h("li", {}, "Evaluar tu solicitud, verificar tus referencias y contactarte."), h("li", {}, "Consultar tus antecedentes en la página de la Policía Nacional y tu EPS en la de la ADRES. Un antecedente no te descarta automáticamente y puedes explicar tu caso."), h("li", {}, "Compartir tu nombre, documento y experiencia con el cliente donde trabajarías, solo si él debe aprobarte.")),
       h("p", {}, "Ten en cuenta:"),
       h("ul", {}, h("li", {}, "El proceso incluye un cuestionario que se califica con puntajes fijos. Recursos Humanos revisa el resultado antes de cerrar tu proceso."), h("li", {}, "No te pedimos datos de salud, familia ni cuenta bancaria en este formulario."), h("li", {}, "Puedes conocer, corregir o pedir que borremos tus datos escribiendo a contacto@actionclean.co.")));
     const pinta = (...x) => { const el = h(...x); el.dataset.campo = c.k; return el; };

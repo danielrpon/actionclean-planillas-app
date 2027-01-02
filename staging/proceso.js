@@ -99,20 +99,19 @@
   const DOCS = [
     ["cedula_frente", "Documento de identidad, por delante", () => "Que se vean los cuatro bordes y las letras, sin brillo."],
     ["cedula_reverso", "Documento de identidad, por detrás", () => null],
-    ["eps", "Certificado de EPS", () => "Sirve el certificado, la consulta de la ADRES o una planilla de aportes de un trabajo anterior."],
+    ["eps", "Tu EPS", () => "No te encontramos en la consulta oficial. Si tienes EPS, sube el certificado o una planilla de aportes. Si nunca has tenido, marca la casilla."],
     ["pension", "Certificado del fondo de pensión", () => "Sirve el certificado, la consulta del RUAF o una planilla de aportes de un trabajo anterior."],
     ["alimentos", "Manipulación de alimentos (opcional)", () => "Suma, pero no es obligatorio."],
     ["alturas", "Trabajo en alturas (opcional)", () => "Suma, pero no es obligatorio."],
   ];
   // Guía para quien no sabe de dónde sacar el certificado. Enlaces a páginas oficiales, revisados el 1-ene-2027.
-  const PLANILLA = h("li", {}, h("b", {}, "¿Tienes una planilla de un trabajo anterior? "), "Súbele una foto donde se vean tu nombre, tu EPS y tu fondo de pensión. Tapa los datos de otras personas. La misma foto sirve para las dos casillas.");
+  const planilla = (que) => h("li", {}, h("b", {}, "¿Tienes una planilla de un trabajo anterior? "), `Súbele una foto donde se vean tu nombre y ${que}. Tapa los datos de otras personas.`);
   const paginas = (l) => h("ul", { class: "paginas" }, l.map(([t, u]) => h("li", {}, enlace(u, t))));
   const GUIA = {
-    eps: () => [h("ol", {}, PLANILLA.cloneNode(true),
-      h("li", {}, h("b", {}, "¿No sabes cuál es tu EPS? "), "Entra a la ", enlace("https://www.adres.gov.co/consulte-su-eps", "consulta gratis de la ADRES"), ", escribe tu documento y tómale una captura de pantalla al resultado."),
+    eps: () => [h("ol", {}, planilla("tu EPS"),
       h("li", {}, h("b", {}, "¿Ya sabes cuál es? "), "Entra a su página, busca \"Certificados\" y descarga el de afiliación. Algunas te piden crear una cuenta.")),
       paginas([["EPS SURA", "https://www.epssura.com"], ["Savia Salud", "https://www.saviasaludeps.com"], ["Nueva EPS", "https://www.nuevaeps.com.co"], ["Salud Total", "https://saludtotal.com.co"], ["Sanitas", "https://www.epssanitas.com"], ["Coosalud", "https://coosalud.com"]])],
-    pension: () => [h("ol", {}, PLANILLA.cloneNode(true),
+    pension: () => [h("ol", {}, planilla("tu fondo de pensión"),
       h("li", {}, h("b", {}, "¿No sabes cuál es tu fondo? "), "Entra a la ", enlace("https://ruaf.sispro.gov.co", "consulta gratis del RUAF"), " y tómale una captura de pantalla al resultado. Ten a la mano la fecha de expedición de tu documento."),
       h("li", {}, h("b", {}, "¿Ya sabes cuál es? "), "Entra a su página, busca \"Certificados\" y descarga el de afiliación.")),
       paginas([["Colpensiones", "https://www.colpensiones.gov.co"], ["Protección", "https://www.proteccion.com"], ["Porvenir", "https://www.porvenir.com.co/certificados-y-extractos"], ["Colfondos", "https://www.colfondos.com.co"], ["Skandia", "https://www.skandia.co"]])],
@@ -123,8 +122,8 @@
   const AFILIAR = { eps: ["EPS SURA", "Nueva EPS", "Salud Total", "Savia Salud"], pension: ["Colfondos", "Colpensiones", "Porvenir", "Protección", "Skandia"] };
   // La guía se puede leer siempre, también cuando ya se enviaron los certificados o el enlace venció.
   function soloGuia(nota) {
-    $("g-nota").textContent = nota || "Son dos: el de tu EPS y el de tu fondo de pensión. Sacarlos es gratis.";
-    $("g-campos").replaceChildren(...[["eps", "Certificado de EPS"], ["pension", "Certificado del fondo de pensión"]].map(([k, t]) => h("section", { class: "doc" }, h("h2", {}, t), h("div", { class: "guia" }, GUIA[k]()))));
+    $("g-nota").textContent = nota || "Sacarlos es gratis.";
+    $("g-campos").replaceChildren(...[["pension", "Certificado del fondo de pensión"], ["eps", "Certificado de EPS (solo si te lo pedimos)"]].map(([k, t]) => h("section", { class: "doc" }, h("h2", {}, t), h("div", { class: "guia" }, GUIA[k]()))));
     mostrar("p-guia");
   }
   // Las fotos del celular pesan mucho: se reducen antes de subirlas. Los PDF van tal cual.
@@ -139,7 +138,7 @@
   function certificados(x) {
     const est = { ...x.archivos }, r = { autoriza: Object.keys(est).length > 0, consultas: false, expedicion: "", afiliar_eps: x.afiliar.eps || "", afiliar_pension: x.afiliar.pension || "" };
     const nunca = { eps: !!r.afiliar_eps, pension: !!r.afiliar_pension }, cajas = {};
-    const docs = DOCS.filter(([k]) => !(k === "cedula_reverso" && x.tipo_doc === "PA"));
+    const docs = DOCS.filter(([k]) => !(k === "cedula_reverso" && x.tipo_doc === "PA") && !(k === "eps" && !x.pide_eps));
     const casilla = (k, t) => h("div", { class: "opciones" }, h("label", { class: "opcion" }, h("input", { type: "checkbox", id: "k-" + k, checked: r[k], onchange: (e) => { r[k] = e.target.checked; error(""); } }), h("span", {}, t)));
     function elegir(k) {
       const c = "afiliar_" + k, eps = k === "eps", v = r[c], fija = AFILIAR[k].includes(v) || v === NO_SE;
@@ -174,18 +173,18 @@
     alVolver = null; $("f-atras").hidden = true; $("avance").hidden = true;
     $("f-titulo").textContent = "Tus certificados"; $("f-seguir").textContent = "Terminar";
     for (const d of docs) cajas[d[0]] = caja(d);
-    $("f-campos").replaceChildren(h("p", { class: "sub" }, "Con esto podemos agendar tu entrevista. Puedes salir y volver con el mismo enlace: lo que subas queda guardado."),
+    $("f-campos").replaceChildren(...[h("p", { class: "sub" }, "Con esto podemos agendar tu entrevista. Puedes salir y volver con el mismo enlace: lo que subas queda guardado."),
       casilla("autoriza", "Autorizo a Action Clean S.A.S. a usar mi documento de identidad y mis certificados de EPS y pensión para este proceso y, si me contratan, para mis afiliaciones. Si no continúo, se borran en 30 días."),
       ...docs.map((d) => cajas[d[0]]),
-      h("label", { class: "campo" }, "Fecha de expedición del documento", h("span", { class: "ayuda" }, "En la cédula está por detrás."), h("input", { type: "date", id: "k-exp", max: new Date().toISOString().slice(0, 10), onchange: (e) => { r.expedicion = e.target.value; error(""); } })),
-      ...(x.falta_consultas ? [h("h2", { class: "subtitulo" }, "Consulta de antecedentes"), h("p", { class: "sub" }, "No la autorizaste en la solicitud. Sin ella no podemos agendar la entrevista."),
-        casilla("consultas", "Autorizo a Action Clean S.A.S. a consultar con mi documento mis antecedentes en las páginas de la Policía Nacional, la Procuraduría y la Contraloría, solo para este proceso de selección. Un registro no me descarta automáticamente y puedo explicar mi caso.")] : []));
+      x.falta_expedicion && h("label", { class: "campo" }, "Fecha de expedición del documento", h("span", { class: "ayuda" }, "En la cédula está por detrás."), h("input", { type: "date", id: "k-exp", max: new Date().toISOString().slice(0, 10), onchange: (e) => { r.expedicion = e.target.value; error(""); } })),
+      ...(x.falta_consultas ? [h("h2", { class: "subtitulo" }, "Consultas"), h("p", { class: "sub" }, "No la autorizaste en la solicitud. Sin ella no podemos agendar la entrevista."),
+        casilla("consultas", "Autorizo a Action Clean S.A.S. a consultar con mi documento mis antecedentes en la página de la Policía Nacional y mi EPS en la de la ADRES, solo para este proceso de selección. Un antecedente no me descarta automáticamente y puedo explicar mi caso.")] : [])].filter(Boolean));
     alEnviar = async () => {
       if (subidas) return error("Espera a que termine de subir el archivo.");
       if (!r.autoriza) { error("Marca la autorización de documentos."); return $("k-autoriza").focus(); }
-      const falta = docs.slice(0, x.tipo_doc === "PA" ? 3 : 4).find(([k]) => !["bien", "por_revisar"].includes(est[k]) && !(nunca[k] && r["afiliar_" + k].trim()));
+      const falta = docs.filter(([k]) => !["alimentos", "alturas"].includes(k)).find(([k]) => !["bien", "por_revisar"].includes(est[k]) && !(nunca[k] && r["afiliar_" + k].trim()));
       if (falta) { poner(falta[0], nunca[falta[0]] ? "Elige a cuál te quieres afiliar." : "Falta este archivo."); cajas[falta[0]].scrollIntoView({ block: "center" }); return error("Falta un documento. Si no lo tienes ahora, puedes volver después con este enlace."); }
-      if (!r.expedicion) { error("Escribe la fecha de expedición del documento."); return $("k-exp").focus(); }
+      if (x.falta_expedicion && !r.expedicion) { error("Escribe la fecha de expedición del documento."); return $("k-exp").focus(); }
       if (x.falta_consultas && !r.consultas) { error("Falta la autorización para consultar antecedentes."); return $("k-consultas").focus(); }
       ocupado = true; $("f-seguir").disabled = true;
       const y = await pedir("terminar", { autoriza: "si", expedicion: r.expedicion, afiliar_eps: nunca.eps ? r.afiliar_eps : "", afiliar_pension: nunca.pension ? r.afiliar_pension : "", consultas: r.consultas ? "si" : "no" });
@@ -197,7 +196,7 @@
       fallo(y);
     };
     mostrar("p-form");
-    if (modo === "guia") (cajas[["eps", "pension"].find((k) => cajas[k].querySelector(".guia"))] || $("f-titulo")).scrollIntoView();
+    if (modo === "guia") (cajas[["eps", "pension"].find((k) => cajas[k]?.querySelector(".guia"))] || $("f-titulo")).scrollIntoView();
   }
 
   async function abrir() {
@@ -206,7 +205,7 @@
     if (!/^[0-9a-f]{48}$/.test(token)) return fallo({ resultado: "enlace_vencido" });
     const x = await pedir("tarea");
     const yaEsta = (k) => x.afiliar?.[k] || ["bien", "por_revisar"].includes(x.archivos?.[k]);
-    if (modo === "guia" && (x.resultado === "tarea_lista" || (x.tarea === "requisitos" && yaEsta("eps") && yaEsta("pension")))) return soloGuia("Ya recibimos lo de tu EPS y tu fondo de pensión. Si Recursos Humanos te pide un certificado, aquí ves cómo sacarlo.");
+    if (modo === "guia" && (x.resultado === "tarea_lista" || (x.tarea === "requisitos" && (!x.pide_eps || yaEsta("eps")) && yaEsta("pension")))) return soloGuia("Ya recibimos lo que te pedimos. Si Recursos Humanos te pide un certificado, aquí ves cómo sacarlo.");
     if (modo === "guia" && x.resultado === "enlace_vencido") return soloGuia("Este enlace ya no sirve para subir archivos. Escríbele \"Quiero trabajar\" a Clara y te manda otro.");
     if (x.resultado !== "ok") return fallo(x, abrir);
     if (x.tarea === "cuestionario") cuestionario(); else certificados(x);

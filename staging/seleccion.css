@@ -80,3 +80,4 @@ th.marcar{text-align:center}
 .tabla.clic.por-etapa.por-etapa tbody tr td.marcar{position:absolute;left:0;top:4px;width:48px;padding:0}
 .barra-grupo .perder{width:100%;margin-left:0;flex-wrap:nowrap}.barra-grupo .perder select{min-width:0;flex:1}.barra-grupo .perder .btn{flex:none}
 }
+.consultas .fila{align-items:center;gap:8px}.consultas input,.consultas select{max-width:190px}
