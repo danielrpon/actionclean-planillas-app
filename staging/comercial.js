@@ -74,11 +74,13 @@ function tareas() {
 }
 // Solicitudes sin cotización que no se ven en ninguna tarea de Leads: las directas, las de leads que Beto no calificó y las segundas.
 const leadDe = (s) => s.lead_id && datos.leads.find((l) => l.id === s.lead_id);
-const aparte = (s) => { const l = leadDe(s); return !s.cot && !(l && (l.estado !== "abierto" || l._sig.t === "Enviar la cotización")); };
+// Sin cotización y por atender: en un lead ya cerrado solo cuentan las que llegaron después de cerrarlo.
+const sinCotizar = (l) => (datos.solsDe.get(l.id) || []).filter((s) => !s.cot && (l.estado === "abierto" || Date.parse(s.recibida) > Date.parse(l.estado_at)));
+const aparte = (s) => { const l = leadDe(s); return !s.cot && (!l || (sinCotizar(l).includes(s) && !(l._sig.t === "Enviar la cotización" && enPeriodo(l.ultimo_mensaje || l.primer_mensaje, "30")))); };
 // Informa, no suma a los pendientes: falta confirmar que «sin cotización registrada» sea siempre «sin cotizar».
 function nota() {
   const n = fallo ? 0 : datos.sols.filter((s) => enPeriodo(s.recibida, "30") && aparte(s)).length; if (!n) return null;
-  return h("p", { class: "nota-area" }, h("span", {}, n === 1 ? "1 solicitud de los últimos 30 días no tiene cotización registrada ni aparece en Leads. " : `${n} solicitudes de los últimos 30 días no tienen cotización registrada ni aparecen en Leads. `),
+  return h("p", { class: "nota-area" }, h("span", {}, n === 1 ? "1 solicitud de los últimos 30 días no tiene cotización registrada y no está en sus pendientes. " : `${n} solicitudes de los últimos 30 días no tienen cotización registrada y no están en sus pendientes. `),
     h("button", { type: "button", class: "enlace", onclick: () => { Object.assign(ui, { buscarSol: "", periodoSol: "30", filtroSol: "sin", aparte: "si", ordenSol: null }); Intranet.ir("solicitudes"); } }, n === 1 ? "Verla" : "Ver cuáles"));
 }
 function buscables() {
@@ -207,12 +209,14 @@ function vLead(id) {
     const { data, error } = await sb.from("lead_eventos").select("tipo,detalle,at").eq("lead_id", l.id).order("at", { ascending: false }); if (error) throw error;
     return [...data.map((e) => ({ t: textoEvento(e), en: fDiaHora(e.at) })), { t: "Primer mensaje a Beto", en: fDiaHora(l.primer_mensaje) }];
   };
+  const otras = sig.t === "Enviar la cotización" ? [] : sinCotizar(l);
+  if (otras.length) acciones.firstChild.after(h("p", { class: "nota rev" }, otras.length === 1 ? `La solicitud ${otras[0].sol}, del ${fDia(otras[0].recibida)}, no tiene cotización registrada.` : `${otras.length} solicitudes no tienen cotización registrada: ${otras.map((s) => s.sol).join(", ")}.`));
   return [
     migaFicha("leads", `Leads de Beto · ${ui.sig || GRUPOS.find(([k]) => k === ui.filtro)[1]}`, "lead", ui.orden, l.id),
     cabeceraPersona(nombreDe(l), [l.empresa, l.servicio].filter(Boolean).join(" · ") || "Sin servicio registrado", chip(sig.e, sig.t), [l.celular && copiable(l.celular, "el celular", "Cel."), l.zona && h("span", {}, l.zona)], [...enlaces, sinEnlaces]),
     h("div", { class: "ficha" },
       h("div", {},
-        h("section", { class: "panel" }, h("h2", {}, "Qué sigue"), acciones), !atiende(l) && siguienteDe(l.id),
+        h("section", { class: "panel" }, h("h2", {}, "Qué sigue"), acciones), (l.estado !== "abierto" || sig.e === "abierta") && !sinCotizar(l).length && siguienteDe(l.id),
         h("section", { class: "panel" }, h("h2", {}, ss.length ? (ss.length === 1 ? "Solicitud y cotización" : `${ss.length} solicitudes`) : "Solicitud"),
           ss.length ? ss.map(datosSol)
             : [h("p", { class: "detalle" }, "Todavía no ha llegado una solicitud con este celular."),
@@ -235,7 +239,7 @@ function abrirSol(s) {
   const f = document.getElementById("sol-panel"), l = leadDe(s), cel = String(s.celular || "").replace(/\D/g, "").replace(/^57(?=3\d{9}$)/, ""), wa = /^3\d{9}$/.test(cel) ? `https://wa.me/57${cel}` : null;
   f.replaceChildren(h("h2", {}, s.contacto || s.empresa || s.sol),
     h("div", { class: "fila persona-acc" }, enlace(wa, "Abrir WhatsApp", "btn chico"), cel && h("button", { type: "button", class: "btn sec chico", onclick: () => copiarTexto(cel, "Celular copiado.") }, "Copiar celular"), l && h("a", { class: "btn sec chico", href: "#lead=" + l.id }, "Ver lead")),
-    h("dl", { class: "sol" }, dato("Celular", s.celular)), datosSol(s), !s.cot && h("p", { class: "detalle" }, "No tiene cotización registrada."), Programacion.piePanel());
+    h("dl", { class: "sol" }, dato("Celular", s.celular)), datosSol(s), !wa && h("p", { class: "detalle" }, "No dejó un celular que sirva para WhatsApp."), !s.cot && h("p", { class: "detalle" }, "No tiene cotización registrada."), Programacion.piePanel());
   Programacion.abrirPanel(f);
 }
 function vSolicitudes() {
@@ -256,7 +260,7 @@ function vSolicitudes() {
     h("div", { class: "barra" },
       filtrosDe("Filtrar solicitudes", G.map(([k, t, l]) => [k, t, l.length]), ui.filtroSol, (k) => { ui.filtroSol = k; ui.aparte = ""; pintar(); }),
       h("div", { class: "barra-der" }, buscador(ui.buscarSol, "SOL, COT, contacto o celular", refocar((v) => { ui.buscarSol = v; pintar(); })), selPeriodo(ui.periodoSol, (v) => { ui.periodoSol = v; pintar(); }))),
-    ui.aparte && h("p", { class: "solo" }, h("span", {}, "Solo ", h("b", {}, "las que no aparecen en Leads"), `: ${lista.length}`), h("button", { type: "button", class: "enlace chico", onclick: () => { ui.aparte = ""; pintar(); } }, "Ver todas")),
+    ui.aparte && h("p", { class: "solo" }, h("span", {}, "Solo ", h("b", {}, "las que no están en sus pendientes"), `: ${lista.length}`), h("button", { type: "button", class: "enlace chico", onclick: () => { ui.aparte = ""; pintar(); } }, "Ver todas")),
       h("p", { class: "resumen" }, h("b", {}, lista.length), lista.length === 1 ? " solicitud · " : " solicitudes · ", h("b", {}, pesos(total)), " cotizados · ", sin > 0 && [h("b", {}, sin), " sin cotización registrada · "], h("b", {}, deBeto), deBeto === 1 ? " viene de Beto" : " vienen de Beto"),
     h("div", { class: "tabla-envoltura" }, lista.length ? h("table", { class: "tabla clic sols" },
       h("thead", {}, h("tr", {}, h("th", {}, "Cotización"), thOrden("Recibida", "recibida", ui.ordenSol, (o) => { ui.ordenSol = o; pintar(); }), h("th", {}, "Contacto"), h("th", {}, "Servicio"), thOrden("Total", "total", ui.ordenSol, (o) => { ui.ordenSol = o; pintar(); }, "num"), h("th", {}, "Lead de Beto"))),
@@ -265,5 +269,5 @@ function vSolicitudes() {
   ];
 }
 
-return { cargar, vista, tareas, nota, buscables, general: () => Object.assign(ui, { filtro: "curso", periodo: "30", buscar: "", sig: "", ordenLead: null }), fallo: () => fallo };
+return { cargar, vista, tareas, olvidar: () => { datos.leads = []; datos.sols = []; datos.solsDe = new Map(); }, nota, buscables, general: () => Object.assign(ui, { filtro: "curso", periodo: "30", buscar: "", sig: "", ordenLead: null }), fallo: () => fallo };
 })();

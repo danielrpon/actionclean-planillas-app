@@ -270,3 +270,5 @@ button.nombre{padding:0;border:0;background:none;font:inherit;font-weight:700;co
   #j-cuerpo .fila-aviso td::before{content:none}
 }
 @media (prefers-reduced-motion:reduce){.recien{animation-timing-function:step-end}.lateral,.tipo{transition:none}.tipo:active{transform:none}}
+@media (max-width:760px){.pend .mapa a,.pend button.enlace{display:inline-flex;align-items:center;min-height:44px}}
+.volver{margin-bottom:14px}.volver p{margin:0 0 10px;font-weight:400}

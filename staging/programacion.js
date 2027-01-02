@@ -175,9 +175,9 @@ function filaPendiente(j) {
       else if (!esNum(m.lat)) partes.push(`${q} sin ubicación`);
       else if (m.distancia_m == null && !c.sinCargar) {
         // Al marcar no había con qué comparar. Se calcula ahora y se dice de dónde sale; lo guardado no cambia.
-        const x = metros(m, c);
+        const x = metros(m, c), pr = Math.round(m.precision_m || 0), justa = x > c.radio_m && x <= c.radio_m + Math.min(pr, 100);   // mismo margen que usa la base al marcar
         partes.push(Math.abs(m.lat - c.lat) < 1e-6 && Math.abs(m.lng - c.lng) < 1e-6 ? `${q}: la ubicación de ${c.nombre} se tomó de esta misma marca, así que no sirve para comprobarla`
-          : `${q} a ${enM(x)} m de ${c.nombre}, ${x <= c.radio_m ? "dentro" : "fuera"} del radio de ${c.radio_m} m (precisión ±${Math.round(m.precision_m || 0)} m). Distancia calculada con la ubicación actual del centro`);
+          : `${q} a ${enM(x)} m de ${c.nombre}, ${justa ? `fuera del radio de ${c.radio_m} m, pero dentro del margen del GPS (±${pr} m)` : `${x <= c.radio_m ? "dentro" : "fuera"} del radio de ${c.radio_m} m (precisión ±${pr} m)`}. Distancia calculada con la ubicación actual del centro`);
       }
       else if (m.validacion === "rojo") partes.push(`${q} a ${enM(m.distancia_m)} m de ${c.nombre} (precisión ±${Math.round(m.precision_m || 0)} m)`);
       else if (m.validacion === "amarillo") partes.push(`${q} en ${c.nombre}, que no estaba en su programación`);
@@ -237,7 +237,7 @@ function filaPendiente(j) {
       };
       hora.addEventListener("input", pintar); pintar();
       formMotivo("Cerrar jornada", async (motivo) => {
-        if (!hora.value) throw aviso("Escriba la hora de salida.");
+        if (!hora.value) { setTimeout(() => hora.focus()); throw aviso("Escriba la hora de salida."); }
         const { salida, error } = leer();
         if (error) throw aviso(error);
         await rpc("cerrar_jornada", { p_jornada_id: j.id, p_hora: salida.toISOString(), p_motivo: motivo });

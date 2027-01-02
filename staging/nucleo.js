@@ -2,7 +2,7 @@
    Nunca innerHTML con datos: el DOM se arma con h(). La llave es la publicable; los permisos viven en la base (RLS). */
 "use strict";
 
-const VERSION = "i1.5.0";
+const VERSION = "i1.5.1";
 const ENTORNOS = {
   staging: { nombre: "Pruebas", url: "https://yunevkubrndtccgocwfg.supabase.co", llave: "sb_publishable_zkDa9TL99nHBMzTDPW4FRA_m7fEx2cq" },
   produccion: null,
@@ -15,7 +15,7 @@ let sb = null;
 
 const $ = (id) => document.getElementById(id);
 const esNum = (v) => typeof v === "number" && Number.isFinite(v);
-const norm = (s) => String(s || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+const norm = (s) => String(s || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]|\p{Cf}/gu, "").replace(/\p{Pd}/gu, "-");
 /* Una sola forma de buscar en toda la intranet: por palabras, en cualquier orden y sin tildes.
    Si se pega un número, cuentan solo los dígitos («+57 300 123 4567», «1.000.123»). */
 function buscaEn(v) {
@@ -98,7 +98,9 @@ const falloCarga = (que, reintentar) => h("div", { class: "vacio", role: "alert"
 // Se desvanece el borde solo cuando quedan filtros por ver a la derecha.
 const sobra = (x) => x.classList.toggle("sigue", x.scrollWidth - x.clientWidth - x.scrollLeft > 4);
 const alCaber = new ResizeObserver((l) => l.forEach((e) => e.target.isConnected ? sobra(e.target) : alCaber.unobserve(e.target)));
-const filtrosDe = (...x) => { const f = botonesFiltro(...x); f.addEventListener("scroll", () => sobra(f), { passive: true }); alCaber.observe(f); return f; };
+const filtrosDe = (...x) => { const f = botonesFiltro(...x); f.addEventListener("scroll", () => sobra(f), { passive: true }); alCaber.observe(f); return aLaVista(f); };
+// En celular la fila se desliza: lo elegido siempre queda a la vista.
+function aLaVista(f) { requestAnimationFrame(() => { const a = f.querySelector("[aria-pressed=true]"); if (a && f.scrollWidth > f.clientWidth) f.scrollLeft = a.offsetLeft - f.offsetLeft - (f.clientWidth - a.offsetWidth) / 2; }); return f; }
 const botonesFiltro = (rotulo, grupos, activo, elegir) => h("div", { class: "filtros", role: "group", "aria-label": rotulo }, grupos.map(([k, t, n]) => h("button", { type: "button", class: "filtro", "aria-pressed": String(activo === k), onclick: () => elegir(k) }, t, h("b", {}, n))));
 // Al volver a dibujar, el foco regresa al mismo control: quien usa teclado no pierde el lugar.
 function conservarFoco(zona, dibujar) {

@@ -46,7 +46,7 @@ function mostrarIngreso(texto) {
   for (const d of document.querySelectorAll("dialog[open]")) d.close();
   Object.values(MODULOS).forEach((m) => m.obj.olvidar?.()); tandas.clear();
   // No dejar datos en pantalla de una sesión que terminó.
-  $("vista-dinamica").replaceChildren(); for (const id of ["pend-lista", "j-cuerpo", "emp-cuerpo", "centro-cuerpo", "emp-form", "centro-form"]) $(id).replaceChildren();
+  $("vista-dinamica").replaceChildren(); for (const id of ["pend-lista", "j-cuerpo", "emp-cuerpo", "centro-cuerpo", "emp-form", "centro-form", "sol-panel"]) $(id).replaceChildren();
   $("emp-form").hidden = $("centro-form").hidden = true;
   $("l-error").textContent = texto || ""; $("l-error").hidden = !texto;
 }
