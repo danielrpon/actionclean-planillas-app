@@ -47,5 +47,12 @@ fieldset .ayuda{color:var(--suave);font-size:15px;margin-top:2px}
 .doc .subir[aria-disabled=true]{opacity:.6;cursor:default}
 .doc .subir input{position:absolute;width:1px;height:1px;opacity:0}
 .doc .opcion{margin-top:10px}
+.doc .guia summary{display:flex;align-items:center;min-height:56px;font-size:17px;font-weight:700;color:var(--azul);cursor:pointer}
+.doc .guia summary::after{content:"";width:9px;height:9px;margin-left:auto;margin-right:6px;border:solid currentColor;border-width:0 2px 2px 0;transform:rotate(45deg)}
+.doc .guia[open] summary::after{transform:rotate(-135deg)}
+.doc .guia summary::-webkit-details-marker{display:none}
+.doc .guia ol{padding-left:22px;display:grid;gap:12px;font-size:17px;line-height:1.45}
+.doc .guia .paginas{list-style:none;padding:0;margin-top:10px;display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.doc .guia .paginas a{display:flex;align-items:center;min-height:56px;padding:0 12px;border:1.5px solid #CDD1DD;border-radius:12px;font-size:17px;text-decoration:none}
 .doc a{color:var(--azul);font-weight:600}
 #form .subtitulo{font-size:18px;margin-top:28px}

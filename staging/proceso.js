@@ -99,11 +99,24 @@
   const DOCS = [
     ["cedula_frente", "Documento de identidad, por delante", () => "Que se vean los cuatro bordes y las letras, sin brillo."],
     ["cedula_reverso", "Documento de identidad, por detrás", () => null],
-    ["eps", "Certificado de EPS", () => ["Se descarga en la página de tu EPS. Si no lo encuentras, sirve la consulta gratis de la ", enlace("https://www.adres.gov.co/consulte-su-eps", "ADRES"), "."]],
-    ["pension", "Certificado del fondo de pensión", () => ["Se descarga en la página de tu fondo. Si no sabes cuál es, consulta el ", enlace("https://ruaf.sispro.gov.co", "RUAF"), "."]],
+    ["eps", "Certificado de EPS", () => "Sirve el certificado, la consulta de la ADRES o una planilla de aportes de un trabajo anterior."],
+    ["pension", "Certificado del fondo de pensión", () => "Sirve el certificado, la consulta del RUAF o una planilla de aportes de un trabajo anterior."],
     ["alimentos", "Manipulación de alimentos (opcional)", () => "Suma, pero no es obligatorio."],
     ["alturas", "Trabajo en alturas (opcional)", () => "Suma, pero no es obligatorio."],
   ];
+  // Guía para quien no sabe de dónde sacar el certificado. Enlaces a páginas oficiales, revisados el 1-ene-2027.
+  const PLANILLA = h("li", {}, h("b", {}, "¿Tienes una planilla de un trabajo anterior? "), "Súbele una foto donde se vean tu nombre, tu EPS y tu fondo de pensión. Tapa los datos de otras personas. La misma foto sirve para las dos casillas.");
+  const paginas = (l) => h("ul", { class: "paginas" }, l.map(([t, u]) => h("li", {}, enlace(u, t))));
+  const GUIA = {
+    eps: () => [h("ol", {}, PLANILLA.cloneNode(true),
+      h("li", {}, h("b", {}, "¿No sabes cuál es tu EPS? "), "Entra a la ", enlace("https://www.adres.gov.co/consulte-su-eps", "consulta gratis de la ADRES"), ", escribe tu documento y tómale una captura de pantalla al resultado."),
+      h("li", {}, h("b", {}, "¿Ya sabes cuál es? "), "Entra a su página, busca \"Certificados\" y descarga el de afiliación. Algunas te piden crear una cuenta.")),
+      paginas([["EPS SURA", "https://www.epssura.com"], ["Savia Salud", "https://www.saviasaludeps.com"], ["Nueva EPS", "https://www.nuevaeps.com.co"], ["Salud Total", "https://saludtotal.com.co"], ["Sanitas", "https://www.epssanitas.com"], ["Coosalud", "https://coosalud.com"]])],
+    pension: () => [h("ol", {}, PLANILLA.cloneNode(true),
+      h("li", {}, h("b", {}, "¿No sabes cuál es tu fondo? "), "Entra a la ", enlace("https://ruaf.sispro.gov.co", "consulta gratis del RUAF"), " y tómale una captura de pantalla al resultado. Ten a la mano la fecha de expedición de tu documento."),
+      h("li", {}, h("b", {}, "¿Ya sabes cuál es? "), "Entra a su página, busca \"Certificados\" y descarga el de afiliación.")),
+      paginas([["Colpensiones", "https://www.colpensiones.gov.co"], ["Protección", "https://www.proteccion.com"], ["Porvenir", "https://www.porvenir.com.co/certificados-y-extractos"], ["Colfondos", "https://www.colfondos.com.co"], ["Skandia", "https://www.skandia.co"]])],
+  };
   // Las fotos del celular pesan mucho: se reducen antes de subirlas. Los PDF van tal cual.
   async function reducir(a) {
     if (!/^image\//.test(a.type) || a.size < 1200000) return a;
@@ -122,6 +135,7 @@
       const e = est[k], lista = e === "bien" || e === "por_revisar", afilia = nunca[k] !== undefined;
       const el = h("section", { class: "doc" }, h("h2", {}, titulo),
         lista ? h("p", { class: "hecho" }, e === "bien" ? "Revisado. Está bien." : "Recibido.") : e === "repetir" ? h("p", { class: "repetir" }, "No se alcanza a leer. Súbelo otra vez.") : !nunca[k] && ayuda() && h("p", {}, ayuda()),
+        GUIA[k] && !lista && !nunca[k] && h("details", { class: "guia" }, h("summary", {}, "¿No sabes dónde sacarlo? Mira cómo"), GUIA[k]()),
         aviso && h("p", { class: "mal", role: "alert" }, aviso),
         e !== "bien" && !nunca[k] && h("label", { class: "subir", "aria-disabled": subiendo ? "true" : null }, h("input", { type: "file", accept: "image/jpeg,image/png,application/pdf", disabled: subiendo, "aria-label": titulo, onchange: (ev) => subir(k, ev.target.files[0]) }), subiendo ? "Subiendo…" : lista ? "Cambiar archivo" : "Tomar foto o elegir archivo"),
         afilia && !lista && h("label", { class: "opcion" }, h("input", { type: "checkbox", checked: nunca[k], onchange: (ev) => { nunca[k] = ev.target.checked; if (!nunca[k]) r["afiliar_" + k] = ""; error(""); poner(k); } }), h("span", {}, k === "eps" ? "Nunca he tenido EPS" : "Nunca he tenido fondo de pensión")),
