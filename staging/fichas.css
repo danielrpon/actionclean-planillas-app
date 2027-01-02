@@ -188,3 +188,73 @@ a.paso-ficha:active{transform:scale(.97)}
 @media (min-width:761px){.por-etapa td>.estado+small{display:block;margin:3px 0 0}.por-etapa :is(td,th):not(.marcar){padding-inline:8px}}
 .franja button{padding-inline:9px}.franja b{gap:4px}.franja small{font-size:11px}
 @media (min-width:761px){.ancha{min-width:136px}}
+
+/* ── Segunda vuelta (2-ene-2027) ── */
+.saltar{position:fixed;left:12px;top:-60px;z-index:50;padding:10px 16px;border-radius:10px;background:var(--tinta);color:#fff;font-weight:700}
+.saltar:focus{top:12px}
+body[data-sesion=no] .saltar{display:none}
+.main:focus{outline:none}
+
+/* Avisos con acción */
+.toast{display:flex;align-items:center;gap:6px 14px;z-index:60}
+.toast-b,.toast-x{border:0;background:none;color:inherit;font:inherit;cursor:pointer;border-radius:8px;min-height:32px}
+.toast-b{padding:0 8px;font-weight:700;text-decoration:underline;text-underline-offset:3px}
+.toast-x{display:grid;place-items:center;width:32px;margin:-4px -8px -4px 0}
+.toast-x .ico{width:17px;height:17px}
+.toast :focus-visible{outline-color:#fff}
+
+/* Inicio: cuánto hay de cada tipo de trabajo */
+.tipos{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:10px}
+.tipo{display:inline-flex;align-items:baseline;gap:7px;min-height:38px;padding:8px 13px;border:0;border-radius:10px;background:var(--papel);box-shadow:inset 0 0 0 1px var(--linea);font:inherit;font-size:14px;color:var(--tinta);text-align:left;cursor:pointer;transition:background-color 150ms ease,transform 160ms var(--ease-out)}
+.tipo b{font-size:16px;font-variant-numeric:tabular-nums}
+.tipo small{color:var(--mal);font-size:12.5px;font-weight:700}
+.tipo:active{transform:scale(.98)}
+@media (hover:hover) and (pointer:fine){.tipo:hover{background:#E8F1F9}}
+
+/* Listas */
+.barra:empty{display:none}
+.solo{display:flex;align-items:center;gap:10px;margin:-4px 0 12px;color:var(--suave)}
+.solo b{color:var(--tinta)}
+.th-orden{display:inline-flex;align-items:center;gap:4px;padding:4px 6px;margin:-4px -6px;border:0;border-radius:6px;background:none;font:inherit;color:inherit;cursor:pointer}
+.th-orden span{color:#8A8DA3}
+th[aria-sort] .th-orden,th[aria-sort] .th-orden span{color:var(--azul-osc)}
+@media (hover:hover) and (pointer:fine){.th-orden:hover{background:#EEF1F6}}
+.recien{animation:recien 2.4s ease-out}
+@keyframes recien{0%,45%{background:#E8F1F9}}
+.tabla.filas tbody tr:not(.fila-aviso){cursor:pointer;transition:background-color 120ms ease}
+@media (hover:hover) and (pointer:fine){.tabla.filas tbody tr:not(.fila-aviso):hover{background:#F6F9FC}}
+button.nombre{padding:0;border:0;background:none;font:inherit;font-weight:700;color:var(--tinta);text-align:left;cursor:pointer}
+.tabla .flecha{display:inline-block;width:18px;height:18px;vertical-align:middle}
+.fila-aviso td{padding:8px}
+.fila-aviso .huesos{box-shadow:none;padding:0}
+.estado-enlace{text-decoration:none}
+.tope{padding:12px 16px}
+.pend.recien{animation-duration:3s}
+.mapa{display:block;margin-top:2px;white-space:nowrap}
+.trabajo .rejilla{align-items:start}
+.borrador{display:flex;align-items:center;justify-content:space-between;gap:8px 14px;flex-wrap:wrap;margin-bottom:12px}
+
+/* Panel lateral */
+.lateral{width:min(640px,100vw);max-width:none;height:100dvh;max-height:none;margin:0 0 0 auto;padding:0;border:0;background:var(--papel);color:var(--tinta);box-shadow:0 0 40px rgba(27,26,46,.22);overflow-y:auto;overscroll-behavior:contain;transition:opacity 180ms var(--ease-out),translate 220ms var(--ease-out)}
+.lateral::backdrop{background:rgba(27,26,46,.35)}
+@starting-style{.lateral[open]{opacity:0;translate:32px 0}}
+.lateral .panel{display:flex;flex-direction:column;min-height:100%;margin:0;padding:24px 24px 0;border-radius:0;box-shadow:none}
+.lateral h2{font-size:19px;margin-bottom:18px}
+.lateral h2:focus{outline:none}
+.lateral .pie-panel{position:sticky;bottom:0;margin:auto -24px 0;padding:14px 24px;background:var(--papel);border-top:1px solid var(--linea)}
+.lateral .pie-panel .btn:first-of-type{margin-right:auto}
+.lateral .codigo,.lateral .confirma{margin-bottom:16px}
+.descartar,.confirma{display:flex;align-items:center;gap:8px 12px;flex-wrap:wrap}
+.descartar{width:100%;color:var(--rev);font-weight:700}
+.descartar span,.confirma span{flex:1 1 200px}
+.lateral .descartar .btn:first-of-type{margin:0}
+@media (max-width:760px){
+  .tipos{display:grid}.tipo{min-height:44px}
+  .lateral .panel{padding:18px 14px 0}.lateral .pie-panel{margin-inline:-14px;padding:12px 14px}
+  .barra .filtros{-webkit-mask-image:linear-gradient(90deg,#000 calc(100% - 28px),transparent);mask-image:linear-gradient(90deg,#000 calc(100% - 28px),transparent);padding-right:26px}
+  #emp-cuerpo td.acciones:empty,#centro-cuerpo td.acciones{display:none}
+  button.nombre{min-height:32px}
+  .vista .tabla tr.fila-aviso td{width:100%}
+  #j-cuerpo .fila-aviso td::before{content:none}
+}
+@media (prefers-reduced-motion:reduce){.recien{animation-timing-function:step-end}.lateral,.tipo{transition:none}.tipo:active{transform:none}}

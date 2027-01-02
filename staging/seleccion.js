@@ -1,5 +1,4 @@
 /* Intranet · Action Clean · Selección: de la solicitud de empleo a «lista para contrato».
-   El orden es el del documento 03 v1.3 (16 Vinculacion de personal).
    Solo lectura por RLS (puede_seleccion). Toda escritura pasa por sel_paso(), que revisa la etapa y deja rastro. */
 "use strict";
 
@@ -8,7 +7,7 @@ const DIA = 86400000;
 const ETAPAS = [["revision", "Revisión básica"], ["cuestionario", "Cuestionario de situaciones"], ["requisitos", "Antecedentes y certificados"], ["preseleccion", "Decisión de citar"], ["entrevista", "Entrevista"], ["cliente", "Aprobación del cliente"], ["examen", "Examen médico"], ["contrato", "Lista para contrato"]];
 const NOMBRE_ETAPA = Object.fromEntries(ETAPAS);
 const MOTIVOS = ["No cumple los mínimos", "No completó la información", "No pasó el cuestionario", "No pasó la preselección", "No asistió", "No pasó la entrevista", "El cliente no aprobó", "No apta para el cargo", "La persona desistió", "Solicitud duplicada"];
-const META_MES = 16;      // personas al mes, decisión del 1-ene-2027
+const META_MES = 16;      // personas al mes
 const CUPOS = 10;         // por miércoles; el tope real lo pone sel_paso()
 const AREAS = [["seguridad", "Seguridad", 6], ["responsabilidad", "Responsabilidad", 6], ["trato", "Trato", 4], ["instrucciones", "Seguir instrucciones", 4]];
 const GUIA = {
@@ -38,6 +37,7 @@ const ERRORES = { sin_permiso: "Su cuenta no tiene permiso para esto.", etapa_ca
 const cargos = (s) => s.cargo.split(",").map((c) => TXT.cargo[c]).join(", ");
 const errorTexto = (e) => { const m = (e && e.message) || ""; for (const [k, v] of Object.entries(ERRORES)) if (m.includes(k)) return v; return "No se pudo guardar. Intente de nuevo."; };
 const ui = { filtro: "hacer", etapa: "", buscar: "", marcadas: new Set(), aviso: null, cambiar: "", orden: [], verEtapa: "", pestana: "proceso" };
+recuperarFiltros("seleccion", ui);
 let filas = [], falla = false, enlaceNuevo = null, cupos = {};
 const enlaceTarea = {};    // solo en memoria: el token en claro no se guarda
 
@@ -51,10 +51,10 @@ const nombre = (s) => `${s.nombres} ${s.apellidos}`;
 const chip = (e, t) => h("span", { class: "estado", dataset: { e } }, t);
 const lista = (k, v) => (v || []).map((x) => TXT[k][x] || x).join(", ");
 const btn = (t, on, c = "") => h("button", { type: "button", class: "btn chico " + c, onclick: on }, t);
-const campo = (t, el, ayuda) => h("label", { class: "campo" }, t, ayuda && h("span", { class: "ayuda" }, ayuda), el);
+const campo = (t, el, ayuda) => h("label", { class: "campo" }, t, el, ayuda && h("span", { class: "ayuda" }, ayuda));
 const sel = (ops, v, attrs = {}) => h("select", attrs, ops.map(([k, t]) => h("option", { value: k, selected: k === (v ?? "") }, t)));
 
-/* ───────── Plazos: documento 04, sección 0. Días hábiles de lunes a viernes, sin festivos de Colombia. ───────── */
+/* ───────── Plazos. Días hábiles de lunes a viernes, sin festivos de Colombia. ───────── */
 const festivos = {};
 function festivosDe(a) {
   if (festivos[a]) return festivos[a];
@@ -93,7 +93,7 @@ function siguiente(s) {
   if (s.etapa === "cuestionario") return p.total == null ? suyo("Espera el cuestionario", mas(desde, 3)) : mio("Confirmar: quedó por debajo", sumarHabiles(desde, 1));
   if (s.etapa === "requisitos") {
     const porLeer = s._arch.some((a) => a.estado === "por_revisar"), porConsultar = s.aut_consultas_en && (faltaEps(s) || ENTIDADES.some(([k]) => !consultas(s)[k]));
-    if (porConsultar) return mio("Consultar Policía y ADRES", sumarHabiles(desde, 2));
+    if (porConsultar) return mio("Consultar " + [ENTIDADES.some(([k]) => !consultas(s)[k]) && "Policía", faltaEps(s) && "ADRES"].filter(Boolean).join(" y "), sumarHabiles(desde, 2));
     if (porLeer && !faltanArchivos(s).length) return mio("Revisar los certificados", sumarHabiles(diaBog(s._arch.map((a) => a.subido_en).sort().at(-1)), 1));
     return suyo(s.aut_consultas_en ? "Espera los certificados" : "Falta autorizar consultas", mas(desde, 3));
   }
@@ -110,41 +110,46 @@ function siguiente(s) {
   return { lista: "contrato", e: "verde", t: "Lista para contrato", quien: YO };
 }
 async function cargar() {
-  const [a, b, c, e] = await Promise.all([sb.from("sel_solicitudes").select("*").order("recibida_en", { ascending: false }).limit(2000), sb.from("sel_archivos").select("solicitud_id,tipo,ruta,estado,subido_en").limit(10000), sb.rpc("sel_cupos"), sb.from("sel_dotacion").select("*").neq("estado", "reemplazada").limit(2000)]);
+  const [a, b, c, e] = await Promise.all([traerTodo(() => sb.from("sel_solicitudes").select("*").order("recibida_en", { ascending: false }).order("id")), traerTodo(() => sb.from("sel_archivos").select("solicitud_id,tipo,ruta,estado,subido_en").order("solicitud_id").order("tipo")), sb.rpc("sel_cupos"), sb.from("sel_dotacion").select("*").neq("estado", "reemplazada").limit(2000)]);
   falla = !!(a.error || b.error || c.error || e.error); if (falla) return;
   cupos = Object.fromEntries((c.data || []).map((x) => [x.dia, x.ocupados]));
   filas = a.data; const arch = Map.groupBy ? Map.groupBy(b.data, (x) => x.solicitud_id) : b.data.reduce((m, x) => m.set(x.solicitud_id, [...(m.get(x.solicitud_id) || []), x]), new Map()), dot = new Map(e.data.map((x) => [x.solicitud_id, x]));
   for (const s of filas) { s._arch = arch.get(s.id) || []; s._dot = dot.get(s.id); s._sig = siguiente(s); }
 }
-const tareas = () => filas.filter((s) => s._sig.lista === "hacer").map((s) => ({ k: "aspirantes", e: s._sig.e, titulo: nombre(s), accion: s._sig.t, ruta: "aspirante=" + s.id, detalle: [s._sig.limite && plazo(s._sig.limite).replace(/^./, (x) => x.toUpperCase()), cargos(s), s.codigo].filter(Boolean).join(" · ") }));
+const tareas = () => filas.filter((s) => s._sig.lista === "hacer").map((s) => ({ k: "aspirantes", e: s._sig.e, titulo: nombre(s), accion: s._sig.t, ruta: "aspirante=" + s.id, filtrar: () => { Object.assign(ui, { buscar: "", aviso: null, filtro: "hacer", etapa: s.estado === "cerrada" ? "" : s.etapa }); ui.marcadas = new Set(); }, detalle: [s._sig.limite && plazo(s._sig.limite).replace(/^./, (x) => x.toUpperCase()), s.codigo, cargos(s)].filter(Boolean).join(" · ") }));
 const buscables = () => filas.map((s) => ({ g: "Aspirantes", t: nombre(s), d: `${cargos(s)} · ${s.codigo}`, k: [s.documento, s.celular, s.municipio].join(" "), ruta: "aspirante=" + s.id }));
 const fSolo = (d) => fmt(d + "T12:00:00-05:00", { weekday: "short", day: "numeric", month: "short" });
-function plazo(d) { const hoy = diaBog(Date.now()); return d < hoy ? `venció el ${fSolo(d)}` : d === hoy ? "vence hoy" : `hasta el ${fSolo(d)}`; }
+const habilesEntre = (a, b) => { let n = 0; while (a < b) { a = mas(a, 1); if (habil(a)) n++; } return n; };
+function plazo(d) { const hoy = diaBog(Date.now()), n = d < hoy ? habilesEntre(d, hoy) : 0; return d < hoy ? (n > 1 ? `venció hace ${n} días hábiles` : n === 1 ? "venció hace 1 día hábil" : `venció el ${fSolo(d)}`) : d === hoy ? "vence hoy" : `hasta el ${fSolo(d)}`; }
 const pintar = () => Intranet.pintar();
 function vista(r) {
-  if (falla) return [h("div", { class: "vacio" }, h("b", {}, "No se pudo cargar Selección"), "Revise su conexión y vuelva a intentar.", h("p", {}, btn("Reintentar", async () => { await cargar(); pintar(); }, "sec")))];
+  if (falla) return [falloCarga("los aspirantes", async () => { await cargar(); pintar(); })];
+  recordarFiltros("seleccion", ui, ["filtro", "etapa"]);
   const m = r.match(/^aspirante=(.+)$/); return (m ? vFicha(m[1]) : vLista()).flat();
 }
 
 /* ───────── Lista ───────── */
+const porUrgencia = (a, b) => ORDEN_U[a._sig.e] - ORDEN_U[b._sig.e] || a.etapa_desde.localeCompare(b.etapa_desde);
+const GRUPO = { hacer: "Por hacer", espera: "En espera", incompleta: "Sin completar", contrato: "Listas para contrato", cerrada: "No continuaron" };
 function vLista() {
   const q = norm(ui.buscar), base = filas.filter((s) => (!ui.etapa || (s.etapa === ui.etapa && s.estado === "en_proceso")) && (!q || norm([nombre(s), s.codigo, s.documento, s.celular, s.municipio].join(" ")).includes(q)));
-  const grupos = [["hacer", "Por hacer"], ["espera", "En espera"], ["incompleta", "Sin completar"], ["contrato", "Listas para contrato"], ["cerrada", "No continuaron"]].map(([k, t]) => [k, t, base.filter((s) => s._sig.lista === k)]);
-  const ver = grupos.find((g) => g[0] === ui.filtro)[2].slice().sort((a, b) => ORDEN_U[a._sig.e] - ORDEN_U[b._sig.e] || a.etapa_desde.localeCompare(b.etapa_desde));
+  const grupos = Object.entries(GRUPO).map(([k, t]) => [k, t, base.filter((s) => s._sig.lista === k)]);
+  const ver = grupos.find((g) => g[0] === ui.filtro)[2].slice().sort(porUrgencia);
   if (!ui.etapa) ui.orden = ver.map((s) => s.id);
-  const cuerpo = h("tbody"), mas = porTandas(cuerpo, ver, (s) => h("tr", { onclick: () => Intranet.ir("aspirante=" + s.id) },
+  const listas = filas.filter((s) => s.etapa === "contrato" && s.estado === "en_proceso"), delMes = listas.filter((s) => diaBog(s.etapa_desde).slice(0, 7) === diaBog(Date.now()).slice(0, 7)).length, antes = listas.length - delMes;
+  const cuerpo = h("tbody"), mas = porTandas(cuerpo, ver, (s) => h("tr", { dataset: { id: s.id }, onclick: () => Intranet.ir("aspirante=" + s.id) },
     h("td", {}, h("a", { href: "#aspirante=" + s.id, class: "nombre", onclick: (ev) => ev.stopPropagation() }, nombre(s)), h("small", {}, s.codigo)),
     h("td", {}, cargos(s), h("small", {}, s.municipio)), h("td", { class: "h" }, fDia(s.recibida_en), h("small", {}, hace(s.recibida_en))),
-    h("td", { title: NOMBRE_ETAPA[s.etapa] }, CORTA[s.etapa], h("small", {}, `Etapa ${ETAPAS.findIndex((x) => x[0] === s.etapa) + 1} de ${ETAPAS.length}`)), h("td", {}, chip(s._sig.e, s._sig.t), s._sig.limite && h("small", {}, `${s._sig.quien === YO ? "" : s._sig.quien + ", "}${plazo(s._sig.limite)}`))));
+    h("td", { title: NOMBRE_ETAPA[s.etapa] }, CORTA[s.etapa], h("small", {}, `Etapa ${ETAPAS.findIndex((x) => x[0] === s.etapa) + 1} de ${ETAPAS.length}`)), h("td", {}, chip(s._sig.e, s._sig.t), s._sig.limite && h("small", { title: fSolo(s._sig.limite) }, `${s._sig.quien === YO ? "" : s._sig.quien + ", "}${plazo(s._sig.limite)}`))), "asp|" + ui.filtro + q);
   const vacio = { hacer: ["Nada por hacer", "Cuando una solicitud necesite su acción, aparece aquí."], espera: ["Nadie en espera", "Aquí quedan quienes deben responder algo, las citas agendadas y las que esperan al cliente."], incompleta: ["Nadie sin completar", "Aquí quedan quienes no respondieron en 3 días. Si vuelven a escribir, pueden seguir."], contrato: ["Ninguna lista todavía", "Aquí quedan las personas con examen apto."], cerrada: ["Ninguna cerrada", "Aquí quedan las solicitudes que no siguieron, con su motivo."] }[ui.filtro];
   const buscar = h("input", { type: "search", value: ui.buscar, placeholder: "Nombre, documento, celular", "aria-label": "Buscar aspirantes", oninput: (ev) => { clearTimeout(vLista.t); vLista.t = setTimeout(() => { const pos = ev.target.selectionStart; ui.buscar = ev.target.value; pintar(); const n = document.querySelector(".barra input[type=search]"); if (n) { n.focus(); n.setSelectionRange(pos, pos); } }, 180); } });
   return [
-    h("header", { class: "cab" }, h("div", {}, h("h1", {}, "Aspirantes"), h("p", { class: "sub" }, `Listas para contrato en ${fmt(Date.now(), { month: "long" })}: ${filas.filter((s) => s.etapa === "contrato" && s.estado === "en_proceso" && diaBog(s.etapa_desde).slice(0, 7) === diaBog(Date.now()).slice(0, 7)).length} de ${META_MES}.`)), btn("Crear enlace de solicitud", crearEnlace)),
+    h("header", { class: "cab" }, h("div", {}, h("h1", {}, "Aspirantes"), h("p", { class: "sub" }, `Meta de ${fmt(Date.now(), { month: "long" })}: ${delMes} de ${META_MES} listas para contrato.${antes ? ` Además, ${antes === 1 ? "1 viene" : `${antes} vienen`} de meses anteriores.` : ""}`)), btn("Crear enlace de solicitud", crearEnlace)),
     enlaceNuevo && h("section", { class: "panel enlace-nuevo" }, h("h2", {}, "Enlace para una persona"), h("p", { class: "detalle" }, "Sirve una sola vez y vence en 7 días. Envíelo solo a quien va a llenar la solicitud."),
       h("input", { type: "text", readonly: true, value: enlaceNuevo, "aria-label": "Enlace de solicitud", onfocus: (ev) => ev.target.select() }),
       h("div", { class: "fila" }, btn("Copiar enlace", () => copiar(enlaceNuevo, "Enlace copiado.")), btn("Cerrar", () => { enlaceNuevo = null; pintar(); }, "sec"))),
     franja(),
-    ui.etapa ? porEtapa(base, buscar, q) : [h("div", { class: "barra" }, h("div", { class: "filtros", role: "group", "aria-label": "Filtrar" }, grupos.map(([k, t, g]) => h("button", { type: "button", class: "filtro", "aria-pressed": String(ui.filtro === k), onclick: () => { ui.filtro = k; pintar(); } }, t, h("b", {}, g.length)))),
+    ui.etapa ? porEtapa(base, buscar, q) : [h("div", { class: "barra" }, filtrosDe("Filtrar", grupos.map(([k, t, g]) => [k, t, g.length]), ui.filtro, (k) => { ui.filtro = k; pintar(); }),
       h("div", { class: "barra-der" }, buscar)),
     h("div", { class: "tabla-envoltura" }, ver.length ? h("table", { class: "tabla clic" }, h("thead", {}, h("tr", {}, ["Persona", "Cargo", "Recibida", "Etapa", "Qué sigue"].map((x) => h("th", {}, x)))),
       cuerpo)
@@ -156,7 +161,7 @@ const irEtapa = (k, marcar = []) => { ui.etapa = k; ui.marcadas = new Set(marcar
 function franja() {
   const en = (k) => filas.filter((s) => s.estado === "en_proceso" && s.etapa === k);
   return h("div", { class: "franja", role: "group", "aria-label": "Ver por etapa" }, h("button", { type: "button", "aria-pressed": String(!ui.etapa), onclick: () => irEtapa("") }, h("b", {}, filas.filter((s) => s.estado === "en_proceso").length), h("span", {}, "Todas")),
-    ETAPAS.map(([k, t]) => { const g = en(k), n = g.filter((s) => s._sig.lista === "hacer").length; return h("button", { type: "button", "aria-pressed": String(ui.etapa === k), onclick: () => irEtapa(k) }, h("b", {}, g.length, n > 0 && h("small", {}, `${n} por hacer`)), h("span", {}, t)); }));
+    ETAPAS.map(([k, t]) => { const g = en(k), n = g.filter((s) => s._sig.lista === "hacer").length; return h("button", { type: "button", "aria-pressed": String(ui.etapa === k), title: t, onclick: () => irEtapa(k) }, h("b", {}, g.length, n > 0 && h("small", {}, `${n} por hacer`)), h("span", {}, CORTA[k])); }));
 }
 const pts = (s) => s.pasos.cuestionario?.puntos ? [`${s.pasos.cuestionario.total} de 20`, h("small", {}, `Seguridad: ${s.pasos.cuestionario.puntos.seguridad} de 6`)] : "Sin responder";
 const antecedentes = (s) => { const c = ENTIDADES.map(([k]) => consultas(s)[k]?.estado); return c.includes("por_revisar") ? chip("amarillo", "Aparece un registro") : c.every(Boolean) ? chip("verde", "Sin antecedentes") : "Sin consultar"; };
@@ -185,7 +190,7 @@ const EN_ETAPA = {
   contrato: { ayuda: "Personas con el proceso completo.", cols: ["dotacion", "celular"] },
 };
 function porEtapa(base, buscar, q) {
-  const E = EN_ETAPA[ui.etapa], g = E.grupo, ver = base.slice().sort((a, b) => ORDEN_U[a._sig.e] - ORDEN_U[b._sig.e] || a.etapa_desde.localeCompare(b.etapa_desde)), aptas = g ? ver.filter(g.sirve) : [];
+  const E = EN_ETAPA[ui.etapa], g = E.grupo, ver = base.slice().sort(porUrgencia), aptas = g ? ver.filter(g.sirve) : [];
   ui.orden = ver.map((s) => s.id);
   // Solo cuenta lo que está a la vista: nunca se actúa sobre alguien que el buscador dejó por fuera.
   ui.marcadas = new Set(aptas.filter((s) => ui.marcadas.has(s.id)).map((s) => s.id));
@@ -196,8 +201,8 @@ function porEtapa(base, buscar, q) {
   const contar = () => { const n = ui.marcadas.size; cuantas.textContent = n === 1 ? "1 marcada" : `${n} marcadas`; barra.hidden = !n; if (todas) { todas.checked = n > 0 && n === aptas.length; todas.indeterminate = n > 0 && n < aptas.length; } };
   const caja = (s) => { const c = h("input", { type: "checkbox", checked: ui.marcadas.has(s.id), "aria-label": `Marcar a ${nombre(s)}`, onchange: () => { if (c.checked) ui.marcadas.add(s.id); else ui.marcadas.delete(s.id); contar(); } }); cajas.push(c); return c; };
   const tabla = ver.length ? h("table", { class: "tabla clic por-etapa" + (g ? " con-casilla" : "") }, h("thead", {}, h("tr", {}, g && h("th", { class: "marcar" }, todas || ""), ["Persona", "Trabajo que busca", ...E.cols.map((c) => COL[c][0]), "Qué sigue"].map((x) => h("th", {}, x)))),
-    h("tbody", {}, ver.map((s) => h("tr", { onclick: () => Intranet.ir("aspirante=" + s.id) }, g && h("td", { class: "marcar", onclick: (ev) => ev.stopPropagation() }, g.sirve(s) && h("label", {}, caja(s))),
-      h("td", {}, h("a", { href: "#aspirante=" + s.id, class: "nombre", onclick: (ev) => ev.stopPropagation() }, nombre(s)), h("small", {}, `${s.codigo} · ${hace(s.recibida_en)}`)), h("td", {}, cargos(s)), E.cols.map((c) => h("td", {}, COL[c][1](s))), h("td", {}, chip(s._sig.e, s._sig.t), s._sig.limite && h("small", {}, plazo(s._sig.limite)))))))
+    h("tbody", {}, ver.map((s) => h("tr", { dataset: { id: s.id }, onclick: () => Intranet.ir("aspirante=" + s.id) }, g && h("td", { class: "marcar", onclick: (ev) => ev.stopPropagation() }, g.sirve(s) && h("label", {}, caja(s))),
+      h("td", {}, h("a", { href: "#aspirante=" + s.id, class: "nombre", onclick: (ev) => ev.stopPropagation() }, nombre(s)), h("small", {}, `${s.codigo} · ${hace(s.recibida_en)}`)), h("td", {}, cargos(s)), E.cols.map((c) => h("td", {}, COL[c][1](s))), h("td", {}, chip(s._sig.e, s._sig.t), s._sig.limite && h("small", { title: fSolo(s._sig.limite) }, plazo(s._sig.limite)))))))
     : h("div", { class: "vacio" }, h("b", {}, q ? "Sin resultados" : "Nadie en esta etapa"), q ? "Pruebe con otra palabra." : "Cuando alguien llegue a esta etapa, aparece aquí.");
   contar(); const a = ui.aviso;
   return [h("div", { class: "barra" }, h("div", {}, h("h2", {}, NOMBRE_ETAPA[ui.etapa]), h("p", { class: "detalle" }, E.ayuda)), h("div", { class: "barra-der" }, buscar)),
@@ -220,17 +225,44 @@ async function crearEnlace(ev) {
 }
 
 /* ───────── Ficha ───────── */
-async function mover(s, accion, datos, ok, b) {
+/* Borradores: lo escrito y no guardado en una ficha sobrevive si la pantalla se vuelve a dibujar o se abre otra persona.
+   Viven solo en la memoria de esta pestaña y se borran al guardar, al descartar o al cerrar sesión. */
+const borradores = {};
+const valorBase = (x) => x.type === "checkbox" ? x.defaultChecked : x.tagName === "SELECT" ? ([...x.options].find((o) => o.defaultSelected) || x.options[0])?.value : x.type === "radio" ? "" : x.defaultValue;
+const claveCampo = (x) => [x.closest(".panel")?.querySelector("h2")?.textContent, x.closest("[role=group]")?.getAttribute("aria-label"), x.type === "radio" ? x.name : x.getAttribute("aria-label") || x.closest("label")?.firstChild?.textContent, valorBase(x)].join("|");
+function apuntar(id, x) {
+  if (!x.matches("input,select,textarea") || x.closest(".cierre")) return;
+  const m = borradores[id] ||= new Map(), v = x.type === "checkbox" ? x.checked : x.value;
+  if (v === valorBase(x)) m.delete(claveCampo(x)); else m.set(claveCampo(x), v);
+  if (!m.size) delete borradores[id];
+}
+function reponer(id, zona) {
+  const m = borradores[id]; if (!m) return 0; let n = 0;
+  for (const x of zona.querySelectorAll("input,select,textarea")) {
+    const k = claveCampo(x); if (!m.has(k) || x.closest(".cierre") || (x.type === "radio" && x.value !== m.get(k))) continue;
+    if (x.type === "radio") x.checked = true; else if (x.type === "checkbox") x.checked = m.get(k); else x.value = m.get(k);
+    n++; for (const t of ["input", "change"]) x.dispatchEvent(new Event(t));
+  }
+  if (!n) delete borradores[id]; return n;
+}
+function olvidarBorrador(id, queda) { const m = borradores[id]; if (!m) return; for (const k of [...m.keys()]) if (!queda?.test(k)) m.delete(k); if (!m.size) delete borradores[id]; }
+addEventListener("beforeunload", (ev) => { if (Object.keys(borradores).length) ev.preventDefault(); });
+
+const QUEDA = { citar: /\|n-|Qué dijo la persona|^Dotación/, archivo: /./, consulta: /./, cerrar: null, reabrir: null };   // qué borrador sigue vivo después de cada paso
+async function mover(s, accion, datos, ok, b, deshacer) {
   if (b) b.disabled = true;
   const { error } = await sb.rpc("sel_paso", { p_id: s.id, p_etapa: s.etapa, p_accion: accion, p_datos: datos || {} });
   if (error) { if (b) b.disabled = false; toast(errorTexto(error), "error"); if (!/etapa_cambio/.test(error.message)) return false; }
-  else toast(ok);
-  await cargar(); pintar(); return !error;
+  else { olvidarBorrador(s.id, accion in QUEDA ? QUEDA[accion] : /^Dotación/); if (!deshacer) toast(ok); }
+  await cargar(); pintar();
+  // «Deshacer» usa el mismo camino de los botones de la ficha: queda registrado como devolución.
+  if (!error && deshacer) { const despues = filas.find((x) => x.id === s.id); toast(ok, "", despues && { t: "Deshacer", run: () => mover(despues, deshacer, {}, "Listo, quedó como estaba.") }); }
+  return !error;
 }
 function cierre(s) {
   const m = sel([["", "Motivo"], ...MOTIVOS.map((x) => [x, x])], "", { "aria-label": "Motivo por el que no continúa" });
   // El motivo solo aparece al tocar «No continúa»: así no compite con el paso normal.
-  const abre = btn("No continúa", () => { abre.hidden = true; zona.hidden = false; m.focus(); }, "peligro"), zona = h("span", { class: "perder", hidden: true }, m, btn("Cancelar", () => { zona.hidden = true; abre.hidden = false; abre.focus(); }, "sec"), btn("Cerrar solicitud", (ev) => { if (!m.value) { m.focus(); return toast("Elija el motivo.", "error"); } mover(s, "cerrar", { motivo: m.value }, "Solicitud cerrada.", ev.currentTarget); }, "peligro"));
+  const abre = btn("No continúa", () => { abre.hidden = true; zona.hidden = false; m.focus(); }, "peligro"), zona = h("span", { class: "perder", hidden: true }, m, btn("Cancelar", () => { zona.hidden = true; abre.hidden = false; abre.focus(); }, "sec"), btn("Cerrar solicitud", (ev) => { if (!m.value) { m.focus(); return toast("Elija el motivo.", "error"); } mover(s, "cerrar", { motivo: m.value }, "Solicitud cerrada.", ev.currentTarget, "reabrir"); }, "peligro"));
   return h("span", { class: "cierre" }, abre, zona);
 }
 const horaBog = (d) => new Intl.DateTimeFormat("en-GB", { timeZone: TZ, hour: "2-digit", minute: "2-digit" }).format(new Date(d));
@@ -248,10 +280,10 @@ const SEDE = "Carrera 69 N.º 46-15, Medellín";
 const puntaje = (c) => h("ul", { class: "puntos" }, AREAS.map(([k, t, max]) => h("li", {}, h("span", {}, t), h("b", {}, `${c.puntos[k]} de ${max}`))), h("li", {}, h("span", {}, "Total"), h("b", {}, `${c.total} de 20`)));
 const verArchivo = (cajon, ruta) => async (ev) => { const b = ev.currentTarget; b.disabled = true; const v = window.open("", "_blank"); const { data, error } = await sb.storage.from(cajon).createSignedUrl(ruta, 60); b.disabled = false; if (error || !v) { v?.close(); return toast("No se pudo abrir el archivo.", "error"); } v.opener = null; v.location.replace(data.signedUrl); };
 const TRABAJO = {
-  revision: (s) => [s.avisos.includes("duplicada") && h("p", { class: "nota rev" }, "Al llegar, esta cédula ya tenía otra solicitud en proceso."), s.avisos.includes("trabajo_antes") && h("p", { class: "nota rev" }, "Ya trabajó en Action Clean. Si se contrata, el período de prueba no aplica igual: consúltelo con Jorge."),
+  revision: (s) => [s.avisos.includes("duplicada") && h("p", { class: "nota rev" }, "Al llegar, esta cédula ya tenía otra solicitud en proceso."), s.avisos.includes("trabajo_antes") && h("p", { class: "nota rev" }, "Ya trabajó en Action Clean. Si se contrata, el período de prueba no aplica igual: consúltelo con la asesoría jurídica antes de contratar."),
     h("dl", { class: "minimos" }, [["Edad", "Dijo que tiene 18 años o más"], ["Zona", [s.datos.barrio, s.municipio].filter(Boolean).join(", ")], ["Horarios", lista("disponibilidad", s.datos.disponibilidad)]].map(([k, v]) => h("div", {}, h("dt", {}, k), h("dd", {}, v)))),
     h("p", { class: "detalle" }, "La experiencia suma, pero no descarta a nadie. También cuenta la de casas de familia."),
-    h("div", { class: "fila" }, btn("Cumple los mínimos", (ev) => mover(s, "pasa", {}, "Sigue el cuestionario. Falta enviar el enlace.", ev.currentTarget)), cierre(s))],
+    h("div", { class: "fila" }, btn("Cumple los mínimos", (ev) => mover(s, "pasa", {}, "Sigue el cuestionario. Falta enviar el enlace.", ev.currentTarget, "volver")), cierre(s))],
   cuestionario(s, p) {
     if (p.total == null) return [h("p", { class: "detalle" }, "Se califica solo cuando la persona lo envía. Con 12 de 20 puntos y 3 de 6 en seguridad pasa a la siguiente etapa."), h("div", { class: "fila" }, cierre(s))];
     const z = h("input", { type: "text", maxlength: 300 });
@@ -288,7 +320,7 @@ const TRABAJO = {
     return [q.total != null && puntaje(q), q.razon && h("p", { class: "detalle" }, `Siguió por debajo del mínimo. Razón: ${q.razon}`),
       alerta.length > 0 && h("p", { class: "nota rev" }, `Aparece un registro en ${alerta.join(" y ")}. Mire si tiene relación con el cargo y escuche a la persona antes de decidir.`),
       alerta.length > 0 && campo("Razón para citar", z),
-      h("div", { class: "fila" }, btn("Citar a entrevista", (ev) => mover(s, "pasa", { razon: z.value }, "Ahora elija el miércoles.", ev.currentTarget)), cierre(s))];
+      h("div", { class: "fila" }, btn("Citar a entrevista", (ev) => mover(s, "pasa", { razon: z.value }, "Ahora elija el miércoles.", ev.currentTarget, "volver")), cierre(s))];
   },
   entrevista(s, p) {
     const notas = {}, nota = h("textarea", { maxlength: 1000, rows: 3 });
@@ -302,7 +334,7 @@ const TRABAJO = {
     if (p.requiere) return [h("p", { class: "nota rev" }, `En espera de ${p.cliente}. Mientras tanto la persona no puede trabajar, ni como prueba ni como reemplazo.`), h("div", { class: "fila" }, btn("El cliente aprobó", (ev) => mover(s, "pasa", {}, "Aprobación registrada.", ev.currentTarget)), cierre(s))];
     const c = h("input", { type: "text", maxlength: 120 });
     return [!s.aut_cliente && h("p", { class: "nota rev" }, "La persona no autorizó compartir sus datos con el cliente."), campo("Cliente que debe aprobar", c, "Déjelo vacío si no se requiere aprobación."),
-      h("div", { class: "fila" }, btn("Queda en espera del cliente", (ev) => mover(s, "requiere", { cliente: c.value }, "Queda en espera del cliente.", ev.currentTarget)), btn("No requiere aprobación", (ev) => mover(s, "no_aplica", {}, "Etapa omitida.", ev.currentTarget), "sec"), cierre(s))];
+      h("div", { class: "fila" }, btn("Queda en espera del cliente", (ev) => mover(s, "requiere", { cliente: c.value }, "Queda en espera del cliente.", ev.currentTarget)), btn("No requiere aprobación", (ev) => mover(s, "no_aplica", {}, "Etapa omitida.", ev.currentTarget, "volver"), "sec"), cierre(s))];
   },
   examen(s, p) {
     // Lo último que se usó queda de una vez para la siguiente persona.
@@ -314,7 +346,7 @@ const TRABAJO = {
       const b = ev.currentTarget; b.disabled = true;
       const { error } = await sb.rpc("sel_citar_examen", { p_id: s.id, p_cuando: `${d.value}T${t.value}:00-05:00`, p_proveedor: pr.value, p_lugar: l.value, p_indicaciones: ind.value });
       b.disabled = false; if (error) return toast(errorTexto(error), "error");
-      toast("Cita guardada. Falta enviar el mensaje."); await cargar(); pintar();
+      olvidarBorrador(s.id, /^Dotación|Concepto del examen/); toast("Cita guardada. Falta enviar el mensaje."); await cargar(); pintar();
     };
     const v = { examen: "", restriccion_revisada: false };
     const rest = h("label", { class: "check", hidden: true }, h("input", { type: "checkbox", onchange: (e) => { v.restriccion_revisada = e.target.checked; } }), "SST revisó que el cargo cumple las restricciones"), no = h("p", { class: "nota mal", hidden: true }, "No puede continuar para este cargo. Revise con SST si hay otro compatible antes de cerrar.");
@@ -333,10 +365,10 @@ function resumen(s, k) {
   if (k === "preseleccion") return p.razon ? `Se citó con esta razón: ${p.razon}` : "Se decidió citar.";
   if (k === "cliente") return `Aprobada por ${p.cliente}.`;
   if (k === "examen") return `Concepto: ${(TXT.examen[p.examen] || "").toLowerCase()}.`;
-  if (k === "entrevista") return `Pasó. Cita del ${fDia(p.cuando)}.`;
+  if (k === "entrevista") return p.cuando ? `Pasó. Cita del ${fDia(p.cuando)}.` : "Pasó la entrevista.";
   return "Cumple los mínimos.";
 }
-// Perfil laboral (documento 05, sección 6): orienta la formación, no es un diagnóstico.
+// Perfil laboral: orienta la formación, no es un diagnóstico.
 function perfil(s) {
   const q = s.pasos.cuestionario, n = s.pasos.entrevista?.notas; if (!q?.puntos && !n) return null;
   return h("section", { class: "panel" }, h("h2", {}, "Perfil laboral"), h("table", { class: "tabla perfil" }, h("thead", {}, h("tr", {}, ["Punto", "Cuestionario", "Entrevista", "Lectura"].map((x) => h("th", {}, x)))),
@@ -349,7 +381,11 @@ function textoClara(s) {
   if (s.etapa === "cuestionario" && url) return `Hola, ${n}. Tu solicitud ${s.codigo} sigue en proceso. El siguiente paso son 10 situaciones del trabajo: elige lo que harías. Toma unos 10 minutos y no necesitas experiencia.\n\n${url}\n\nEl enlace es solo tuyo. Tienes 3 días para responder.`;
   if (s.etapa === "requisitos" && url) { const rep = s._arch.filter((a) => a.estado === "repetir").map((a) => ARCHIVOS.find((x) => x[0] === a.tipo)[1].toLowerCase()), falta = faltanArchivos(s);
     if (!rep.length && falta.length === 1 && falta[0] === "eps") return `Hola, ${n}. Consultamos la página oficial y no encontramos tu EPS. Dinos cuál tienes o, si nunca has tenido, a cuál te quieres afiliar. Toma 1 minuto:\n\n${url}`;
-    return rep.length ? `Hola, ${n}. Esta foto no se alcanza a leer: ${rep.join(", ")}. Por favor súbela otra vez aquí, no por este chat:\n\n${url}` : `¡Vas bien, ${n}! Para agendar tu entrevista necesitamos fotos de tu documento por los dos lados y el certificado de tu fondo de pensión${pideEps(s) ? ". También dinos cuál es tu EPS, porque no apareces en la consulta oficial" : ""}. Si tienes certificado de manipulación de alimentos o de alturas, agrégalo: suma, pero no es obligatorio.${s.conversacion_id ? "" : "\n\n¿No tienes el certificado? En el enlace te mostramos cómo sacarlo gratis. También sirve una planilla de un trabajo anterior donde se vea tu fondo."}\n\nSúbelas aquí, no por este chat:\n${url}`; }
+    if (rep.length) return rep.length === 1 ? `Hola, ${n}. Esta foto no se alcanza a leer: ${rep[0]}. Por favor, súbela otra vez aquí, no por este chat:\n\n${url}` : `Hola, ${n}. Estas fotos no se alcanzan a leer:\n${rep.map((x) => "- " + x).join("\n")}\n\nPor favor, súbelas otra vez aquí, no por este chat:\n\n${url}`;
+    // Solo se pide lo que falta.
+    const lados = ["cedula_frente", "cedula_reverso"].filter((k) => falta.includes(k)), doc = lados.length === 2 ? "fotos de tu documento por los dos lados" : lados.length ? (s.tipo_doc === "PA" ? "una foto de tu pasaporte" : `la foto de tu documento por ${lados[0] === "cedula_frente" ? "el frente" : "el reverso"}`) : "";
+    const pide = [doc, falta.includes("pension") && "el certificado de tu fondo de pensión"].filter(Boolean).join(" y ");
+    return `¡Vas bien, ${n}! ${pide ? `Para agendar tu entrevista necesitamos ${pide}. ` : ""}${falta.includes("eps") ? `${pide ? "También dinos" : "Dinos"} cuál es tu EPS, porque no apareces en la consulta oficial. ` : ""}${pide || falta.includes("eps") ? "" : "Falta tu autorización para consultar tus antecedentes. "}Si tienes certificado de manipulación de alimentos o de alturas, agrégalo: suma, pero no es obligatorio.${s.conversacion_id || !falta.includes("pension") ? "" : "\n\n¿No tienes el certificado? En el enlace te mostramos cómo sacarlo gratis. También sirve una planilla de un trabajo anterior donde se vea tu fondo."}\n\nHazlo aquí, no por este chat:\n${url}`; }
   if (s.etapa === "entrevista" && p.cuando) return `Hola, ${n}. Revisamos tu solicitud ${s.codigo} y queremos conocerte.\n\nEntrevista: ${fmt(p.cuando, { weekday: "long", day: "numeric", month: "long", hour: "numeric", minute: "2-digit" })}\n${p.modalidad === "virtual" ? "Enlace" : "Lugar"}: ${p.lugar}\n${p.modalidad === "virtual" ? "Ten a la mano" : "Trae"} tu documento de identidad. La entrevista no tiene ningún costo.\n\n¿Puedes asistir?${s.conversacion_id ? "" : " Responde SÍ, o escríbenos si no puedes ese día."}`;
   if (s.etapa === "examen" && p.cuando) return `¡Felicitaciones, ${n}! Pasaste la entrevista. El siguiente paso es el examen médico de ingreso, que paga la empresa.\n\nExamen: ${fmt(p.cuando, { weekday: "long", day: "numeric", month: "long", hour: "numeric", minute: "2-digit" })}\nLugar: ${p.proveedor}, ${p.lugar}${p.indicaciones ? `\n\n${p.indicaciones}` : ""}\n\n¿Puedes asistir?${s.conversacion_id ? "" : " Responde SÍ, o escríbenos si no puedes ese día."}`;
   return "";
@@ -360,7 +396,7 @@ async function prepararEnlace(s, ev) {
   if (error) return toast(errorTexto(error), "error");
   enlaceTarea[s.id + s.etapa] = new URL("proceso.html", location.href.split("#")[0]).href + "#" + data; pintar();
 }
-const NO_ENVIO = { fuera_de_ventana: "Han pasado más de 24 horas desde su último mensaje y WhatsApp no deja que Clara le escriba. Copie el mensaje y envíelo desde su celular.", cerrada: "Clara todavía no atiende aspirantes reales. Solo escribe a los números de prueba.", sin_chat: "Esta persona no ha hablado con Clara. Copie el mensaje y envíelo desde su celular.", sin_red: "No hay conexión. No sabemos si el mensaje salió: revise el historial antes de repetirlo." };
+const NO_ENVIO = { fuera_de_ventana: "Han pasado más de 24 horas desde su último mensaje y WhatsApp no deja que Clara le escriba. Copie el mensaje y envíelo desde su celular.", cerrada: "Clara aún no está habilitada para escribirle a esta persona. Copie el mensaje y envíelo desde su celular.", sin_chat: "Esta persona no ha hablado con Clara. Copie el mensaje y envíelo desde su celular.", sin_red: "No hay conexión. No sabemos si el mensaje salió: revise el historial antes de repetirlo." };
 // La respuesta vale solo para la cita que confirmó: si se cambia el día, vuelve a quedar sin confirmar.
 const citaViva = (s) => s.estado === "en_proceso" && ["entrevista", "examen"].includes(s.etapa) && !!s.pasos[s.etapa]?.cuando && new Date(s.pasos[s.etapa].cuando) > new Date();
 const respuesta = (s) => { const p = s.pasos[s.etapa]; return p?.respuesta && p.respuesta.cita === p.cuando ? p.respuesta : null; };
@@ -400,7 +436,7 @@ function panelDotacion(s) {
     if (!el.length) { filasD[0].p.focus(); return toast("Elija al menos una prenda.", "error"); }
     const b = ev.currentTarget; b.disabled = true; const { error } = await sb.rpc("sel_entregar_dotacion", { p_id: s.id, p_elementos: el });
     if (error) { b.disabled = false; return toast(errorTexto(error), "error"); }
-    ui.cambiar = ""; const x = s.conversacion_id ? await enviarActa(s) : "Entrega guardada. No tiene chat con Clara: que firme el acta en papel.";
+    ui.cambiar = ""; olvidarBorrador(s.id, /^(?!Dotación)/); const x = s.conversacion_id ? await enviarActa(s) : "Entrega guardada. No tiene chat con Clara: que firme el acta en papel.";
     toast(x || "Entrega guardada. Clara envió el acta.", x && s.conversacion_id ? "error" : undefined); await cargar(); pintar();
   };
   return caja(h("p", { class: "detalle" }, "Que se mida las prendas antes de irse. Escriba la talla que le quedó y lo que se lleva."), zona,
@@ -411,51 +447,62 @@ function panelMensaje(s) {
   if (espera && !enlaceTarea[s.id + s.etapa]) return h("section", { class: "panel" }, h("h2", {}, "Mensaje para la persona"), h("div", { class: "trabajo" }, h("p", { class: "detalle" }, s.etapa === "cuestionario" ? "Lleva un enlace personal al cuestionario. Crear uno nuevo anula el anterior." : "Lleva un enlace personal para subir los certificados. Crear uno nuevo anula el anterior, también si Clara ya lo envió."), h("div", {}, btn("Preparar mensaje con enlace", (ev) => prepararEnlace(s, ev)))));
   const t = (espera || !["cuestionario", "requisitos"].includes(s.etapa) || s.estado === "cerrada") && textoClara(s); if (!t) return null;
   const area = h("textarea", { "aria-label": "Mensaje para la persona", maxlength: 1500 }, t), nota = h("p", { class: "nota rev", hidden: true, role: "status" });
+  const directo = h("button", { type: "button", class: "btn chico" + (s.conversacion_id ? " sec" : ""), hidden: !!s.conversacion_id, onclick: () => window.open(`https://wa.me/57${s.celular}?text=${encodeURIComponent(area.value)}`, "_blank", "noopener,noreferrer") }, "Abrir WhatsApp con el mensaje");
   const enviar = async (ev) => {
     const b = ev.currentTarget; b.disabled = true; nota.hidden = true;
     const x = await mandar(s, area.value);
     b.disabled = false;
-    if (x.resultado === "ok") { toast("Clara envió el mensaje."); return pintar(); }
+    if (x.resultado === "ok") { olvidarBorrador(s.id, /^(?!Mensaje para la persona)/); toast("Clara envió el mensaje."); return pintar(); }
     nota.textContent = NO_ENVIO[x.resultado] || "No se pudo enviar. Intente de nuevo.";
-    nota.hidden = false;
+    nota.hidden = false; directo.hidden = x.resultado === "sin_red";
   };
-  return h("section", { class: "panel mensaje-clara" }, h("h2", {}, "Mensaje para la persona"), espera && s.conversacion_id && h("p", { class: "detalle" }, s.etapa === "requisitos" ? "Clara lo envía con un botón en lugar del enlace. Si falta el certificado de pensión, manda también la guía." : "Clara lo envía con el botón \"Responder\" en lugar del enlace."), s.conversacion_id && citaViva(s) && h("p", { class: "detalle" }, `Clara agrega los botones "Sí puedo ir" y "No puedo ese día".${s.pasos[s.etapa].modalidad === "presencial" ? " A quien confirma le responde con el botón \"Cómo llegar\"." : ""}`), area, h("div", { class: "fila" }, s.conversacion_id && btn("Enviar con Clara", enviar), btn("Copiar mensaje", () => copiar(area.value, "Mensaje copiado."), s.conversacion_id ? "sec" : "")), nota);
+  return h("section", { class: "panel mensaje-clara" }, h("h2", {}, "Mensaje para la persona"), espera && s.conversacion_id && h("p", { class: "detalle" }, s.etapa === "requisitos" ? "Clara lo envía con un botón en lugar del enlace. Si falta el certificado de pensión, manda también la guía." : "Clara lo envía con el botón \"Responder\" en lugar del enlace."), s.conversacion_id && citaViva(s) && h("p", { class: "detalle" }, `Clara agrega los botones "Sí puedo ir" y "No puedo ese día".${s.pasos[s.etapa].modalidad === "presencial" ? " A quien confirma le responde con el botón \"Cómo llegar\"." : ""}`), area, h("div", { class: "fila" }, s.conversacion_id && btn("Enviar con Clara", enviar), btn("Copiar mensaje", () => copiar(area.value, "Mensaje copiado."), "sec"), directo), nota);
 }
 const ACCION = { recibida: "Llegó la solicitud", respondio: "Respondió el cuestionario", archivo: "Certificado", envio_certificados: "Envió los certificados", consulta: "Consulta guardada", dotacion: "Dotación entregada", dotacion_si: "Confirmó que recibió la dotación", dotacion_no: "Avisó que falta algo de la dotación", dotacion_papel: "Firmó el acta en papel", dotacion_devuelta: "Devolvió la dotación", cita_si: "Confirmó que asiste", cita_no: "Avisó que no puede ese día", requisitos_completos: "Requisitos completos", pasa: "Pasó la etapa", no_aplica: "Etapa omitida", citar: "Cita guardada", requiere: "Enviada a aprobación del cliente", cerrar: "No continúa", reabrir: "Reabierta", volver: "Devuelta a la etapa anterior", mensaje: "Mensaje enviado por Clara" };
 const detalleEvento = (e) => e.accion === "archivo" ? `${ARCHIVOS.find((x) => x[0] === e.detalle.tipo)?.[1]}, ${{ bien: "se lee bien", repetir: "se pidió repetir" }[e.detalle.estado] || "recibido"}` : e.accion === "consulta" ? ({ policia: "Policía Nacional", adres: "EPS en la ADRES", procuraduria: "Procuraduría", contraloria: "Contraloría" })[e.detalle.entidad] : e.detalle?.motivo || NOMBRE_ETAPA[e.etapa];
-const CORTA = { revision: "Revisión", cuestionario: "Cuestionario", requisitos: "Certificados", preseleccion: "Citar", entrevista: "Entrevista", cliente: "Cliente", examen: "Examen", contrato: "Contrato" };
+const CORTA = { revision: "Revisión", cuestionario: "Cuestionario", requisitos: "Antecedentes", preseleccion: "Decisión", entrevista: "Entrevista", cliente: "Cliente", examen: "Examen", contrato: "Contrato" };
 // Las 8 etapas en una línea. Tocar una terminada muestra en qué quedó.
 function linea(s, iA, cerrada) {
   const abierta = ui.verEtapa.startsWith(s.id) ? ui.verEtapa.slice(s.id.length) : "", iV = ETAPAS.findIndex((x) => x[0] === abierta);
   return h("section", { class: "linea", "aria-label": "Etapas" }, h("ol", {}, ETAPAS.map(([k, t], i) => {
     const e = i < iA ? "hecho" : i === iA && !cerrada ? "actual" : "espera", dentro = [h("span", { class: "marca-paso", "aria-hidden": "true" }, e === "hecho" ? icono("ok", "") : i + 1), h("span", { class: "linea-t" }, CORTA[k])];
-    return h("li", { dataset: { e }, "aria-current": e === "actual" ? "step" : null }, e === "hecho" ? h("button", { type: "button", title: t, "aria-expanded": String(abierta === k), onclick: () => { ui.verEtapa = abierta === k ? "" : s.id + k; pintar(); } }, dentro) : h("span", { class: "linea-i", title: t }, dentro));
+    return h("li", { dataset: { e }, "aria-current": e === "actual" ? "step" : null }, e === "hecho" ? h("button", { type: "button", title: t, "aria-expanded": String(abierta === k), onclick: (ev) => { ui.verEtapa = abierta === k ? "" : s.id + k; const n = linea(s, iA, cerrada); ev.currentTarget.closest(".linea").replaceWith(n); n.querySelectorAll("li")[i].querySelector("button").focus({ preventScroll: true }); } }, dentro) : h("span", { class: "linea-i", title: t }, dentro));
   })), iV >= 0 && iV < iA && h("p", { class: "detalle linea-d" }, h("b", {}, NOMBRE_ETAPA[abierta] + ". "), resumen(s, abierta)));
 }
+// Sin pasar por la lista también hay vecinas: las del mismo grupo de la persona.
+function ubicar(s) {
+  if (ui.orden.includes(s.id)) return;
+  Object.assign(ui, { etapa: "", buscar: "", filtro: s._sig.lista }); ui.orden = filas.filter((x) => x._sig.lista === ui.filtro).sort(porUrgencia).map((x) => x.id);
+}
 function vFicha(id) {
-  const s = filas.find((x) => x.id === id), miga = migaFicha("aspirantes", ui.etapa ? NOMBRE_ETAPA[ui.etapa] : "Aspirantes", "aspirante", ui.orden, id);
+  const s = filas.find((x) => x.id === id); if (s) ubicar(s);
+  const miga = migaFicha("aspirantes", `Aspirantes · ${ui.etapa ? NOMBRE_ETAPA[ui.etapa] : GRUPO[ui.filtro]}`, "aspirante", ui.orden, id);
   if (!s) return [miga, h("div", { class: "vacio" }, h("b", {}, "Esa solicitud no existe"), "Vuelva a la lista.")];
   const d = s.datos, iA = ETAPAS.findIndex((x) => x[0] === s.etapa), cerrada = s.estado === "cerrada";
   const dato = (k, v) => v ? h("div", {}, h("dt", {}, k), h("dd", {}, v)) : null;
-  const P = ui.pestana, pest = (k, t) => h("button", { type: "button", class: "filtro", "aria-pressed": String(P === k), onclick: () => { ui.pestana = k; pintar(); } }, t);
+  // Cambiar de pestaña solo muestra u oculta: lo que se está escribiendo no se toca.
+  const pest = (k, t) => h("button", { type: "button", class: "filtro", "aria-pressed": String(ui.pestana === k), onclick: (ev) => { ui.pestana = k; for (const x of ev.currentTarget.parentNode.children) x.setAttribute("aria-pressed", String(x === ev.currentTarget)); zProceso.hidden = k === "perfil"; zPerfil.hidden = k !== "perfil"; } }, t);
   const proceso = () => [
     cerrada ? h("section", { class: "panel" }, h("h2", {}, "No continuó"), h("div", { class: "trabajo" }, h("p", { class: "detalle" }, `Se cerró en ${NOMBRE_ETAPA[s.etapa].toLowerCase()}. Motivo: ${s.motivo_cierre}.`), h("div", { class: "fila" }, btn("Reabrir", (ev) => mover(s, "reabrir", {}, "Solicitud reabierta.", ev.currentTarget), "sec"))))
       : h("section", { class: "panel paso" }, h("div", { class: "paso-cab" }, h("div", {}, h("h2", {}, NOMBRE_ETAPA[s.etapa]), s._sig.limite && h("p", { class: "detalle" }, `Responde: ${s._sig.quien === YO ? YO : s._sig.quien.toLowerCase()}, ${plazo(s._sig.limite)}.`)),
-        iA > 0 && h("button", { type: "button", class: "enlace chico", onclick: (ev) => mover(s, "volver", {}, "Volvió a la etapa anterior.", ev.currentTarget) }, `Devolver a ${CORTA[ETAPAS[iA - 1][0]].toLowerCase()}`)),
+        iA > 0 && h("button", { type: "button", class: "enlace chico", title: iA > 0 ? NOMBRE_ETAPA[ETAPAS[iA - 1][0]] : null, onclick: (ev) => mover(s, "volver", {}, "Volvió a la etapa anterior.", ev.currentTarget) }, "Volver a la etapa anterior")),
         h("div", { class: "trabajo" }, TRABAJO[s.etapa](s, s.pasos[s.etapa] || {}))),
     panelMensaje(s), panelDotacion(s)];
   const conoce = () => [perfil(s),
     h("section", { class: "panel" }, h("h2", {}, "Lo que respondió"), h("dl", {}, dato("Horarios", lista("disponibilidad", d.disponibilidad)), dato("Puede empezar", TXT.desde[d.desde]), dato("Se moviliza en", lista("transporte", [].concat(d.transporte || []))), dato("Experiencia", TXT.experiencia[d.experiencia]), dato("Ha trabajado en", lista("lugares", d.lugares)), dato("Máquinas", lista("maquinas", d.maquinas)), dato("Certificados", lista("certificados", d.certificados)), dato("Supo de nosotros", TXT.como_supo[d.como_supo])),
       d.trabajos?.length > 0 && [h("h3", {}, "Trabajos anteriores"), h("ul", { class: "trabajos" }, d.trabajos.map((t) => h("li", {}, h("b", {}, [t.cargo, t.empresa].filter(Boolean).join(" en ") || "Sin nombre"), t.tiempo && h("small", {}, t.tiempo), (t.referencia || t.telefono) && h("small", {}, "Referencia: " + [t.referencia, t.telefono].filter(Boolean).join(" · ")))))])];
   const leer = async () => { const { data, error } = await sb.from("sel_eventos").select("etapa,accion,detalle,en").eq("solicitud_id", s.id).order("id", { ascending: false }); if (error) throw error; return data.map((e) => ({ t: ACCION[e.accion] || e.accion, d: detalleEvento(e), en: fHora(e.en) })); };
+  const zProceso = h("div", { hidden: ui.pestana === "perfil", oninput: (ev) => apuntar(s.id, ev.target), onchange: (ev) => apuntar(s.id, ev.target) }, proceso()), zPerfil = h("div", { hidden: ui.pestana !== "perfil" }, conoce());
+  if (reponer(s.id, zProceso)) zProceso.prepend(h("p", { class: "nota rev borrador" }, h("span", {}, "Hay cambios sin guardar en esta ficha."), h("button", { type: "button", class: "enlace chico", onclick: () => { olvidarBorrador(s.id); pintar(); } }, "Descartar")));
+  const wa = s.estado === "en_proceso" && h("a", { class: "btn sec chico", href: `https://wa.me/57${s.celular}`, target: "_blank", rel: "noopener noreferrer" }, "Abrir WhatsApp");
   return [miga,
     cabeceraPersona(nombre(s), `${cargos(s)} · ${s.codigo}`, chip(s._sig.e, s._sig.t), [copiable(s.celular, "el celular", "Cel."), copiable(s.documento, "el documento", { CC: "C.C.", CE: "C.E." }[s.tipo_doc] || TXT.tipo_doc[s.tipo_doc]), h("span", {}, [d.barrio, s.municipio].filter(Boolean).join(", "))],
-      [s.hoja_vida ? btn("Ver hoja de vida", verArchivo("hojas-de-vida", s.hoja_vida), "sec") : h("span", { class: "detalle" }, "Sin hoja de vida")]),
+      [wa, s.hoja_vida ? btn("Ver hoja de vida", verArchivo("hojas-de-vida", s.hoja_vida), "sec") : h("span", { class: "detalle" }, "Sin hoja de vida")]),
     linea(s, iA, cerrada),
-    h("div", { class: "ficha" }, h("div", {}, h("div", { class: "filtros pestanas", role: "group", "aria-label": "Partes de la ficha" }, pest("proceso", "Proceso"), pest("perfil", "Perfil y respuestas")), P === "perfil" ? conoce() : proceso()),
+    h("div", { class: "ficha" }, h("div", {}, h("div", { class: "filtros pestanas", role: "group", "aria-label": "Partes de la ficha" }, pest("proceso", "Proceso"), pest("perfil", "Perfil y respuestas")), zProceso, zPerfil),
       h("aside", { class: "lado" }, actividad("asp" + s.id, leer),
         h("section", { class: "tarjeta" }, h("h2", {}, "Datos"), h("dl", { class: "corta" }, dato("Documento", TXT.tipo_doc[s.tipo_doc]), dato("Expedición", s.doc_expedicion && fmt(s.doc_expedicion + "T12:00:00-05:00", { day: "numeric", month: "short", year: "numeric" })), dato("Correo", d.correo), dato("Recibida", fHora(s.recibida_en)), dato("Entró por", s.origen === "clara" ? "Clara" : "Enlace de Recursos Humanos")),
           h("h3", {}, "Autorizaciones"), h("dl", { class: "corta" }, dato("Consultar antecedentes", s.aut_consultas_en ? "Sí" : "No"), dato("Compartir con el cliente", s.aut_cliente ? "Sí" : "No"), dato("Otras vacantes", s.aut_futuras ? "Sí" : "No")))))];
 }
-return { cargar, vista, tareas, buscables, fallo: () => falla };
+return { cargar, vista, tareas, buscables, fallo: () => falla, olvidar: () => { for (const k of Object.keys(borradores)) delete borradores[k]; for (const k of Object.keys(enlaceTarea)) delete enlaceTarea[k]; filas = []; enlaceNuevo = null; } };
 })();

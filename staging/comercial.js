@@ -1,5 +1,5 @@
 /* Intranet · Action Clean · Comercial
-   Lee los leads que Beto registra (vía la Edge Function ingesta-comercial) y las solicitudes de "00 Cotizaciones".
+   Lee los leads que Beto registra y las solicitudes del formulario de cotización.
    Solo lectura por RLS (puede_comercial); la única escritura es marcar_lead(), que deja rastro en lead_eventos. */
 "use strict";
 
@@ -8,7 +8,8 @@ const DIA = 86400000;
 const PERDIDAS = ["Precio", "Eligió otro proveedor", "No respondió", "Fuera de la zona", "Servicio que no prestamos", "Otro"];
 const CATEGORIAS = { cliente_calificado: "Cliente calificado", en_progreso: "Conversación sin terminar", fuera_cobertura: "Fuera de cobertura", servicio_no_prestado: "Servicio que no prestamos", proveedor: "Proveedor", otro: "Otro" };
 const datos = { leads: [], sols: [], solsDe: new Map() };
-const ui = { filtro: "curso", periodo: "30", buscar: "", buscarSol: "", periodoSol: "30", orden: [] };
+const ui = { filtro: "curso", periodo: "30", buscar: "", buscarSol: "", periodoSol: "30", sig: "", orden: [], ordenLead: null, ordenSol: null };
+recuperarFiltros("comercial", ui);
 
 const fmt = (o) => new Intl.DateTimeFormat("es-CO", { timeZone: TZ, ...o });
 const fDia = (d) => d ? fmt({ day: "numeric", month: "short" }).format(new Date(d)) : "—";
@@ -25,7 +26,7 @@ function chip(e, texto) { return h("span", { class: "estado", dataset: { e } }, 
 const ERRORES = { sin_permiso: "Su cuenta no tiene permiso para cambiar leads.", motivo_requerido: "Elija el motivo.", estado_invalido: "Ese estado no existe." };
 const errorTexto = (e) => { const m = (e && e.message) || ""; for (const [k, v] of Object.entries(ERRORES)) if (m.includes(k)) return v; return "No se pudo guardar. Intente de nuevo."; };
 
-/* ───────── Qué sigue y su urgencia (umbrales aprobados por Daniel el 20-dic, días calendario) ─────────
+/* ───────── Qué sigue y su urgencia (días calendario) ─────────
    Sin solicitud: amarillo el día que llega, rojo desde el día siguiente.
    Con cotización: seguimiento; amarillo a los 3 días, rojo a los 7. */
 function siguiente(l) {
@@ -46,8 +47,8 @@ function siguiente(l) {
 let fallo = false;
 async function cargar() {
   const [l, s] = await Promise.all([
-    sb.from("leads").select("*").order("primer_mensaje", { ascending: false }).limit(5000),
-    sb.from("solicitudes").select("*").order("recibida", { ascending: false }).limit(5000),
+    traerTodo(() => sb.from("leads").select("*").order("primer_mensaje", { ascending: false }).order("id")),
+    traerTodo(() => sb.from("solicitudes").select("*").order("recibida", { ascending: false }).order("id")),
   ]);
   if (l.error || s.error) { fallo = true; return; }
   fallo = false;
@@ -60,14 +61,15 @@ const enPeriodo = (d, p) => p === "todo" || (d && diasDesde(d) <= Number(p));
 /* ───────── Vistas ───────── */
 const pintar = () => Intranet.pintar();
 function vista(r) {
-  if (fallo) return [h("div", { class: "vacio" }, h("b", {}, "No se pudo cargar Comercial"), "Revise su conexión y vuelva a intentar.", h("p", {}, h("button", { class: "btn sec chico", type: "button", onclick: async () => { await cargar(); pintar(); } }, "Reintentar")))];
+  if (fallo) return [falloCarga("los leads ni las solicitudes", async () => { await cargar(); pintar(); })];
+  recordarFiltros("comercial", ui, ["filtro", "periodo", "periodoSol", "sig"]);
   const ml = r.match(/^lead=(\d+)$/);
   return (ml ? vLead(Number(ml[1])) : r === "solicitudes" ? vSolicitudes() : vLeads()).flat();
 }
 // Lo que necesita a Comercial hoy: leads en curso de los últimos 30 días en amarillo o rojo.
 function tareas() {
   return datos.leads.filter((l) => (l._sig.e === "rojo" || l._sig.e === "amarillo") && enPeriodo(l.ultimo_mensaje || l.primer_mensaje, "30"))
-    .map((l) => ({ k: "leads", e: l._sig.e, titulo: nombreDe(l), accion: l._sig.t, ruta: "lead=" + l.id,
+    .map((l) => ({ k: "leads", e: l._sig.e, titulo: nombreDe(l), accion: l._sig.t, ruta: "lead=" + l.id, filtrar: () => { Object.assign(ui, { filtro: "curso", periodo: "30", buscar: "", sig: l._sig.t, ordenLead: null }); },
       detalle: [l.servicio, l._sig.d != null && (l._sig.t.startsWith("Seguimiento") ? "cotizada " : l._sig.desdeAviso ? "calificado " : "llegó ") + hace(l._sig.d)].filter(Boolean).join(" · ") }));
 }
 function buscables() {
@@ -85,35 +87,46 @@ function buscador(valor, ph, alCambiar) {
 }
 function refocar(fn) { return (v, el) => { const pos = el.selectionStart; fn(v); const n = document.querySelector('.barra input[type=search]'); if (n) { n.focus(); n.setSelectionRange(pos, pos); } }; }
 
+const GRUPOS = [["curso", "En curso"], ["ganado", "Ganados"], ["perdido", "Perdidos"], ["otros", "No calificados"]];
+const grupoDe = (l) => l.estado !== "abierto" ? l.estado : l.categoria === "cliente_calificado" ? "curso" : "otros";
+const atiende = (l) => l._sig.e === "rojo" || l._sig.e === "amarillo";
+function filtrar() {
+  const q = norm(ui.buscar).trim(), base = datos.leads.filter((l) => enPeriodo(l.ultimo_mensaje || l.primer_mensaje, ui.periodo) && (!q || norm([l.nombre, l.empresa, l.celular, l.servicio, l.zona].join(" ")).includes(q)));
+  const urgencia = (a, b) => (ORDEN_U[a._sig.e] - ORDEN_U[b._sig.e]) || String(b.ultimo_mensaje || b.primer_mensaje).localeCompare(String(a.ultimo_mensaje || a.primer_mensaje));
+  const lista = base.filter((l) => grupoDe(l) === ui.filtro && (!ui.sig || (l._sig.t === ui.sig && atiende(l)))).sort(urgencia);
+  return { q, base, lista: ordenar(lista, ui.ordenLead, (l, k) => l[k]) };
+}
 function vLeads() {
-  const q = norm(ui.buscar);
-  const base = datos.leads.filter((l) => enPeriodo(l.ultimo_mensaje || l.primer_mensaje, ui.periodo) && (!q || norm([l.nombre, l.empresa, l.celular, l.servicio, l.zona].join(" ")).includes(q)));
-  const grupos = [
-    ["curso", "En curso", base.filter((l) => l.estado === "abierto" && l.categoria === "cliente_calificado")],
-    ["ganado", "Ganados", base.filter((l) => l.estado === "ganado")],
-    ["perdido", "Perdidos", base.filter((l) => l.estado === "perdido")],
-    ["otros", "No calificados", base.filter((l) => l.estado === "abierto" && l.categoria !== "cliente_calificado")],
-  ];
-  const lista = grupos.find((g) => g[0] === ui.filtro)[2].slice().sort((a, b) => (ORDEN_U[a._sig.e] - ORDEN_U[b._sig.e]) || String(b.ultimo_mensaje || b.primer_mensaje).localeCompare(String(a.ultimo_mensaje || a.primer_mensaje)));
+  const { q, base, lista } = filtrar(), cuantos = (k) => base.filter((l) => grupoDe(l) === k).length;
   ui.orden = lista.map((l) => l.id);
-  const cuerpo = h("tbody"), mas = porTandas(cuerpo, lista, filaLead);
+  const cuerpo = h("tbody"), mas = porTandas(cuerpo, lista, filaLead, ["leads", ui.filtro, ui.periodo, ui.sig, q].join("|"));
+  const otro = GRUPOS.find(([k]) => k !== ui.filtro && cuantos(k));
   return [
     h("header", { class: "cab" }, h("div", {}, h("h1", {}, "Leads de Beto"), h("p", { class: "sub" }, "Cada conversación de WhatsApp que Beto atendió, con su solicitud y cotización cuando existen."))),
     h("div", { class: "barra" },
-      h("div", { class: "filtros", role: "group", "aria-label": "Filtrar por etapa" }, grupos.map(([k, t, g]) => h("button", { type: "button", class: "filtro", "aria-pressed": String(ui.filtro === k), onclick: () => { ui.filtro = k; pintar(); } }, t, h("b", {}, g.length)))),
-      h("div", { class: "barra-der" }, buscador(ui.buscar, "Buscar nombre, empresa o celular", refocar((v) => { ui.buscar = v; pintar(); })), selPeriodo(ui.periodo, (v) => { ui.periodo = v; pintar(); }))),
+      filtrosDe("Filtrar por etapa", GRUPOS.map(([k, t]) => [k, t, cuantos(k)]), ui.filtro, (k) => { ui.filtro = k; ui.sig = ""; pintar(); }),
+      h("div", { class: "barra-der" }, buscador(ui.buscar, "Nombre, empresa o celular", refocar((v) => { ui.buscar = v; pintar(); })), selPeriodo(ui.periodo, (v) => { ui.periodo = v; pintar(); }))),
+    ui.sig && h("p", { class: "solo" }, h("span", {}, "Solo ", h("b", {}, ui.sig.toLowerCase()), `: ${lista.length}`), h("button", { type: "button", class: "enlace chico", onclick: () => { ui.sig = ""; pintar(); } }, "Ver todos")),
     h("div", { class: "tabla-envoltura" }, lista.length ? h("table", { class: "tabla clic" },
-      h("thead", {}, h("tr", {}, ["Contacto", "Servicio", "Llegó", "Solicitud", "Qué sigue", "Enlaces"].map((x) => h("th", {}, x)))),
+      h("thead", {}, h("tr", {}, h("th", {}, "Contacto"), h("th", {}, "Servicio"), thOrden("Llegó", "primer_mensaje", ui.ordenLead, (o) => { ui.ordenLead = o; pintar(); }), h("th", {}, "Solicitud"), h("th", {}, "Qué sigue"), h("th", {}, "Enlaces"))),
       cuerpo)
-      : h("div", { class: "vacio" }, h("b", {}, q ? "Sin resultados" : "Nada en esta etapa"), q ? "Pruebe con otra palabra o amplíe el periodo." : "Amplíe el periodo para ver conversaciones más antiguas.")), mas,
+      : h("div", { class: "vacio" }, h("b", {}, q ? "Sin resultados" : `Nada en ${GRUPOS.find(([k]) => k === ui.filtro)[1].toLowerCase()}`),
+        otro ? [`Hay ${cuantos(otro[0])} en ${otro[1].toLowerCase()}. `, h("button", { type: "button", class: "enlace", onclick: () => { ui.filtro = otro[0]; ui.sig = ""; pintar(); } }, "Verlos")]
+          : ui.periodo !== "todo" ? [q ? "Pruebe con otra palabra o busque en todo el tiempo. " : "No hay conversaciones en este periodo. ", h("button", { type: "button", class: "enlace", onclick: () => { ui.periodo = "todo"; pintar(); } }, "Ver desde el inicio")] : q ? "Pruebe con otra palabra." : "Cuando Beto atienda a alguien, aparece aquí.")), mas,
   ];
+}
+// Si se llega a la ficha sin pasar por la lista, se arma la lista a la que pertenece: así hay vecinas y el regreso tiene sentido.
+function ubicar(l) {
+  if (ui.orden.includes(l.id)) return;
+  Object.assign(ui, { filtro: grupoDe(l), buscar: "", sig: "", ordenLead: null }); if (!enPeriodo(l.ultimo_mensaje || l.primer_mensaje, ui.periodo)) ui.periodo = "todo";
+  ui.orden = filtrar().lista.map((x) => x.id);
 }
 // Un nombre de WhatsApp sin letras ("." o un emoji) no identifica a nadie: mejor el celular.
 function nombreDe(l) { return (/\p{L}/u.test(l.nombre || "") && l.nombre) || (l.celular ? `Celular ${l.celular.slice(0, 3)} ${l.celular.slice(3, 6)} ${l.celular.slice(6)}` : "Sin nombre"); }
 function filaLead(l) {
   const ss = datos.solsDe.get(l.id) || [], s = ss[0], sig = l._sig;
   const ir = () => { location.hash = "lead=" + l.id; };
-  return h("tr", { onclick: ir },
+  return h("tr", { onclick: ir, dataset: { id: l.id } },
     h("td", {}, h("a", { href: "#lead=" + l.id, class: "nombre", onclick: (ev) => ev.stopPropagation() }, nombreDe(l)), h("small", {}, l.empresa || s?.empresa || "")),
     h("td", {}, l.servicio || "—", h("small", {}, l.zona || "")),
     h("td", { class: "h" }, fDia(l.primer_mensaje), h("small", {}, hace(diasDesde(l.primer_mensaje)))),
@@ -127,7 +140,8 @@ const urlWhatsapp = (l) => (l.link_whatsapp && /\/l\/[A-Za-z0-9]+\/c$/.test(l.li
 
 function vLead(id) {
   const l = datos.leads.find((x) => x.id === id);
-  if (!l) return [h("p", { class: "miga" }, h("a", { href: "#leads" }, "‹ Leads de Beto")), h("div", { class: "vacio" }, h("b", {}, "Ese lead no existe"), "Puede que se haya unido con otro. Vuelva a la lista.")];
+  if (!l) return [migaFicha("leads", "Leads de Beto", "lead", [], id), h("div", { class: "vacio" }, h("b", {}, "Ese lead no existe"), "Puede que se haya unido con otro. Vuelva a la lista.")];
+  ubicar(l);
   const ss = datos.solsDe.get(l.id) || [], sig = l._sig;
   const acciones = h("div", { class: "trabajo" });
   const marcar = async (estado, motivo, btn) => {
@@ -135,8 +149,8 @@ function vLead(id) {
     const { error } = await sb.rpc("marcar_lead", { p_lead: l.id, p_estado: estado, p_motivo: motivo || null });
     btn.disabled = false;
     if (error) return toast(errorTexto(error), "error");
-    toast(estado === "ganado" ? "Marcado como ganado." : estado === "perdido" ? "Marcado como perdido." : "Lead reabierto.");
     await cargar(); pintar();
+    toast(estado === "ganado" ? "Marcado como ganado." : estado === "perdido" ? "Marcado como perdido." : "Lead reabierto.", "", estado !== "abierto" && { t: "Deshacer", run: () => marcar("abierto", null, btn) });
   };
   if (l.estado === "abierto") {
     const motivo = h("select", { "aria-label": "Motivo de la pérdida" }, h("option", { value: "" }, "Motivo de la pérdida"), PERDIDAS.map((m) => h("option", { value: m }, m)));
@@ -162,7 +176,7 @@ function vLead(id) {
   };
   const dato = (k, v) => v ? h("div", {}, h("dt", {}, k), h("dd", {}, v)) : null;
   return [
-    migaFicha("leads", "Leads de Beto", "lead", ui.orden, l.id),
+    migaFicha("leads", `Leads de Beto · ${GRUPOS.find(([k]) => k === ui.filtro)[1]}`, "lead", ui.orden, l.id),
     cabeceraPersona(nombreDe(l), [l.empresa, l.servicio].filter(Boolean).join(" · ") || "Sin servicio registrado", chip(sig.e, sig.t), [l.celular && copiable(l.celular, "el celular", "Cel."), l.zona && h("span", {}, l.zona)], [...enlaces, sinEnlaces]),
     h("div", { class: "ficha" },
       h("div", {},
@@ -173,7 +187,7 @@ function vLead(id) {
             dato("Contacto", s.contacto), dato("Empresa", s.empresa), dato("Ciudad", s.ciudad), dato("Servicio", s.tipo_servicio), dato("Dirección", s.direccion),
             dato("Visita técnica", s.requiere_visita == null ? null : s.requiere_visita ? "Sí" : "No"), dato("Inicio tentativo", s.inicio_tentativo && fDia(s.inicio_tentativo + "T12:00:00-05:00")),
             dato("Personal", s.empleados && `${s.empleados} ${s.empleados === 1 ? "persona" : "personas"}${s.dias ? ` · ${s.dias} ${s.dias === 1 ? "día" : "días"}` : ""}`), dato("Total", s.total != null && pesos(s.total))))
-            : [h("p", { class: "detalle" }, "Todavía no hay una solicitud con este celular en 00 Cotizaciones."),
+            : [h("p", { class: "detalle" }, "Todavía no ha llegado una solicitud con este celular."),
                l.link_solicitud && h("p", { class: "detalle" }, `Use "Formulario prellenado" arriba: abre el formulario con lo que el cliente le contó a Beto.`)]),
       ),
       h("aside", { class: "lado" }, actividad("lead" + l.id, leer), h("section", { class: "tarjeta" }, h("h2", {}, "Lo que registró Beto"),
@@ -191,23 +205,23 @@ function textoEvento(e) {
 function vSolicitudes() {
   const q = norm(ui.buscarSol);
   const lista = datos.sols.filter((s) => enPeriodo(s.recibida, ui.periodoSol) && (!q || norm([s.sol, s.cot, s.contacto, s.empresa, s.ciudad, s.celular].join(" ")).includes(q)));
-  const cuerpo = h("tbody"), mas = porTandas(cuerpo, lista, (s) => h("tr", {},
+  const cuerpo = h("tbody"), mas = porTandas(cuerpo, ordenar(lista, ui.ordenSol, (s, k) => k === "total" ? s.total == null ? null : Number(s.total) : s[k]), (s) => h("tr", {},
     h("td", { class: "h" }, s.cot || "Sin cotización", h("small", {}, s.sol)),
     h("td", { class: "h" }, fDia(s.recibida), h("small", {}, hace(diasDesde(s.recibida)))),
     h("td", {}, s.contacto || "—", h("small", {}, s.empresa || "")),
     h("td", {}, s.tipo_servicio || "—", h("small", {}, s.ciudad || "")),
     h("td", { class: "num h" }, pesos(s.total)),
-    h("td", {}, s.lead_id ? h("a", { href: "#lead=" + s.lead_id }, "Ver lead") : h("span", { class: "tenue" }, "No"))));
-  const total = lista.reduce((a, s) => a + (Number(s.total) || 0), 0), deBeto = lista.filter((s) => s.lead_id).length;
+    h("td", {}, s.lead_id ? h("a", { href: "#lead=" + s.lead_id }, "Ver lead") : h("span", { class: "tenue" }, "No"))), "sol|" + ui.periodoSol + q);
+  const conCot = lista.filter((s) => s.cot), total = conCot.reduce((a, s) => a + (Number(s.total) || 0), 0), sin = lista.length - conCot.length, deBeto = lista.filter((s) => s.lead_id).length;
   return [
-    h("header", { class: "cab" }, h("div", {}, h("h1", {}, "Solicitudes"), h("p", { class: "sub" }, "Las que llegan por el formulario de 00 Cotizaciones. Se unen al lead de Beto por el celular."))),
+    h("header", { class: "cab" }, h("div", {}, h("h1", {}, "Solicitudes"), h("p", { class: "sub" }, "Las que llegan por el formulario de cotización. Se unen al lead de Beto por el celular."))),
     h("div", { class: "barra" },
-      h("p", { class: "resumen" }, h("b", {}, lista.length), lista.length === 1 ? " solicitud · " : " solicitudes · ", h("b", {}, pesos(total)), " cotizados · ", h("b", {}, deBeto), " vienen de Beto"),
-      h("div", { class: "barra-der" }, buscador(ui.buscarSol, "Buscar SOL, COT, contacto o empresa", refocar((v) => { ui.buscarSol = v; pintar(); })), selPeriodo(ui.periodoSol, (v) => { ui.periodoSol = v; pintar(); }))),
+      h("p", { class: "resumen" }, h("b", {}, lista.length), lista.length === 1 ? " solicitud · " : " solicitudes · ", h("b", {}, pesos(total)), " cotizados · ", sin > 0 && [h("b", {}, sin), " sin cotizar · "], h("b", {}, deBeto), deBeto === 1 ? " viene de Beto" : " vienen de Beto"),
+      h("div", { class: "barra-der" }, buscador(ui.buscarSol, "SOL, COT, contacto o empresa", refocar((v) => { ui.buscarSol = v; pintar(); })), selPeriodo(ui.periodoSol, (v) => { ui.periodoSol = v; pintar(); }))),
     h("div", { class: "tabla-envoltura" }, lista.length ? h("table", { class: "tabla" },
-      h("thead", {}, h("tr", {}, ["Cotización", "Recibida", "Contacto", "Servicio", h("span", { class: "num" }, "Total"), "Lead de Beto"].map((x) => h("th", x.nodeType ? { class: "num" } : {}, x)))),
+      h("thead", {}, h("tr", {}, h("th", {}, "Cotización"), thOrden("Recibida", "recibida", ui.ordenSol, (o) => { ui.ordenSol = o; pintar(); }), h("th", {}, "Contacto"), h("th", {}, "Servicio"), thOrden("Total", "total", ui.ordenSol, (o) => { ui.ordenSol = o; pintar(); }, "num"), h("th", {}, "Lead de Beto"))),
       cuerpo)
-      : h("div", { class: "vacio" }, h("b", {}, "Sin solicitudes"), q ? "Pruebe con otra palabra o amplíe el periodo." : "Amplíe el periodo.")), mas,
+      : h("div", { class: "vacio" }, h("b", {}, "Sin solicitudes"), ui.periodoSol !== "todo" ? [q ? "Pruebe con otra palabra o busque en todo el tiempo. " : "No llegó ninguna en este periodo. ", h("button", { type: "button", class: "enlace", onclick: () => { ui.periodoSol = "todo"; pintar(); } }, "Ver desde el inicio")] : q ? "Pruebe con otra palabra." : "Cuando llegue una, aparece aquí.")), mas,
   ];
 }
 

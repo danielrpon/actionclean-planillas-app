@@ -1,4 +1,4 @@
-/* Intranet · Action Clean · Programación (Paula)
+/* Intranet · Action Clean · Programación
    Toda escritura sensible va por funciones con motivo (revisar_jornada, asignar_centro, cerrar_jornada, generar_codigo). */
 "use strict";
 
@@ -8,7 +8,7 @@ const datos = { centros: [], clientes: [], empleadas: [], horarios: [], accesos:
 
 const fmtHora = (d) => d ? new Intl.DateTimeFormat("es-CO", { timeZone: TZ, hour: "numeric", minute: "2-digit", hour12: true }).format(new Date(d)).replace(/\s/g, "\u00a0") : "—";
 const fmtDuracion = (h) => { const m = Math.round(h * 60); return `${Math.floor(m / 60)}\u00a0h ${String(m % 60).padStart(2, "0")}\u00a0min`; };
-const mapa = (lat, lng) => h("a", { href: `https://www.google.com/maps?q=${lat},${lng}`, target: "_blank", rel: "noopener noreferrer" }, "ver en el mapa");
+const mapa = (lat, lng) => h("a", { href: `https://www.google.com/maps?q=${lat},${lng}`, target: "_blank", rel: "noopener noreferrer" }, "Ver en el mapa");
 const fmtDia = (d) => new Intl.DateTimeFormat("es-CO", { timeZone: TZ, weekday: "short", day: "numeric", month: "short" }).format(new Date(d));
 const hoyISO = () => new Intl.DateTimeFormat("en-CA", { timeZone: TZ, year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
 const horaEfectiva = (m) => m && (m.hora_declarada || m.registrada_en);
@@ -21,8 +21,11 @@ function errorTexto(e) {
   const m = (e && (e.message || e.details)) || "";
   for (const [k, v] of Object.entries(ERRORES)) if (m.includes(k)) return v;
   if (m.includes("cedula_check")) return "La cédula debe tener solo números (5 a 12).";
-  return "No se pudo guardar. " + m;
+  if (e?.propio) return m;
+  console.warn("Programación:", m);
+  return "No se pudo guardar. Intente de nuevo o avise a Administración.";
 }
+const aviso = (t) => Object.assign(new Error(t), { propio: true });
 function estadoChip(e, texto) {
   const t = texto || { verde: "En orden", amarillo: "Para revisar", rojo: "Por resolver", abierta: "Abierta" }[e];
   return h("span", { class: "estado", dataset: { e } }, t);
@@ -48,16 +51,18 @@ async function cargarMaestros() {
     sb.rpc("accesos_admin"),
     sb.from("horarios_habituales").select("empleada_id,centro_id,dias,hora_inicio,hora_fin,vigente_desde,vigente_hasta"),
   ]);
-  datos.centros = c.data || []; datos.clientes = cl.data || []; datos.empleadas = e.data || []; datos.horarios = hs.data || [];
+  // Si una consulta falla se conserva lo que ya estaba en pantalla.
+  for (const [k, r] of [["centros", c], ["clientes", cl], ["empleadas", e], ["horarios", hs]]) if (!r.error) datos[k] = r.data || [];
   falloMaestros = [c, cl, e, a, hs].some((x) => x.error);
-  datos.accesos = new Map((a.data || []).map((x) => [x.empleada_id, x]));
+  if (!a.error) datos.accesos = new Map((a.data || []).map((x) => [x.empleada_id, x]));
 }
 const centroPorId = (id) => datos.centros.find((c) => c.id === id);
 const clientePorId = (id) => datos.clientes.find((c) => c.id === id);
 const empleadaPorId = (id) => datos.empleadas.find((e) => e.id === id);
 
 document.querySelector("[data-recargar]").addEventListener("click", async (ev) => { const b = ev.currentTarget; ocupado(b, true); await cargarMaestros(); await pintarPendientes(); ocupado(b, false); });
-const PINTAR = { pendientes: () => pintarPendientes(), jornadas: () => pintarJornadas(), empleadas: () => pintarEmpleadas(), centros: () => pintarCentros() };
+const ui = { pend: "", jor: "", emp: "", centro: "" };
+const PINTAR = { pendientes: (r) => pintarPendientes(r), jornadas: () => pintarJornadas(), empleadas: () => pintarEmpleadas(), centros: () => pintarCentros() };
 const revisarSesion = () => Intranet.revisarSesion();
 
 /* ───────── Pendientes ───────── */
@@ -79,21 +84,45 @@ async function cargarPendientes() {
   pend = (js || []).filter((j) => j.validacion !== "verde" || sinSalida(j));
   bloqueadas = datos.empleadas.filter((e) => datos.accesos.get(e.id)?.bloqueada);
 }
-async function pintarPendientes() {
+async function pintarPendientes(r) {
   const lista = $("pend-lista");
   await cargarPendientes();
   Intranet.contadores();
-  if (falloPend) { if (await revisarSesion()) lista.replaceChildren(h("p", { class: "vacio" }, "No se pudieron cargar los pendientes. Toque «Actualizar».")); return; }
-  const filas = [...bloqueadas.map(filaBloqueada), ...pend.map(filaPendiente)];
-  lista.replaceChildren(...(filas.length ? filas : [h("div", { class: "vacio" }, h("b", {}, "No hay pendientes"), "Todas las marcas están en orden.")]));
+  if (falloPend || (falloMaestros && !datos.empleadas.length)) { $("pend-filtros").replaceChildren(); if (await revisarSesion()) lista.replaceChildren(falloCarga("los pendientes", () => pintarPendientes(r))); return; }
+  const id = /^pendiente=(.+)$/.exec(r || "")?.[1]; if (id) ui.pend = "";
+  dibujarPendientes();
+  // Desde Inicio se llega directo al caso, con el foco en su acción.
+  const fila = id && lista.querySelector(`[data-id="${id}"]`); if (!fila) return;
+  fila.classList.add("recien"); fila.scrollIntoView({ block: "center" }); fila.querySelector(".acc .btn")?.focus({ preventScroll: true });
+}
+const TIPOS = [["", "Todas"], ["salida", "Sin salida"], ["centro", "Sin centro"], ["ubicar", "Centro sin ubicación"], ["revisar", "Revisar la marca"], ["pin", "PIN bloqueado"]];
+// Urgencia, nombre y acción de una marca: lo mismo en Inicio, Pendientes y Jornadas.
+function clasificar(j) {
+  const c = centroPorId(j.centro_id);
+  if (sinSalida(j)) return { tipo: "salida", e: "rojo", t: "Sin salida", accion: "Cerrar con hora" };
+  if (!c) return { tipo: "centro", e: "rojo", t: "Sin centro", accion: "Asignar un centro" };
+  if (!esNum(c.lat)) return { tipo: "ubicar", e: "amarillo", t: "Centro sin ubicación", accion: "Ubicar el centro" };
+  return j.validacion === "rojo" ? { tipo: "revisar", e: "rojo", t: "Por resolver", accion: "Revisar la marca" } : { tipo: "revisar", e: "amarillo", t: "Para revisar", accion: "Revisar la marca" };
+}
+function casos() {
+  return [...pend.map((j) => ({ ...clasificar(j), id: j.id, j })), ...bloqueadas.map((b) => ({ tipo: "pin", e: "amarillo", accion: "Generar código nuevo", id: b.id, b }))].sort((x, y) => ORDEN_U[x.e] - ORDEN_U[y.e]);
+}
+function dibujarPendientes() {
+  const todos = casos(), g = TIPOS.map(([k, t]) => [k, t, todos.filter((x) => !k || x.tipo === k)]).filter(([k, , l]) => !k || l.length);
+  if (!g.some(([k]) => k === ui.pend)) ui.pend = "";
+  const ver = g.find(([k]) => k === ui.pend)[2], zona = $("pend-filtros");
+  conservarFoco(zona, () => zona.replaceChildren(...(g.length > 2 ? [filtrosDe("Filtrar pendientes", g.map(([k, t, l]) => [k, t, l.length]), ui.pend, (k) => { ui.pend = k; dibujarPendientes(); })] : [])));
+  $("pend-lista").replaceChildren(...(ver.length ? ver.map((x) => { const f = x.j ? filaPendiente(x.j) : filaBloqueada(x.b); f.dataset.id = x.id; return f; }) : [h("div", { class: "vacio" }, h("b", {}, "No hay pendientes"), "Todas las marcas están en orden.")]),
+    ...(pend.length >= 480 ? [h("p", { class: "detalle tope" }, "Se muestran las 500 marcas más recientes. Al resolverlas aparecen las anteriores.")] : []));
 }
 // Lo que necesita a Programación hoy (para Inicio y los contadores del menú).
 function tareas() {
-  return [...pend.map((j) => {
-    const e = empleadaPorId(j.empleada_id), c = centroPorId(j.centro_id), ent = j.marcas.find((m) => m.tipo === "entrada"), vieja = sinSalida(j);
-    const [u, accion] = vieja ? ["rojo", "Cerrar con hora"] : !c ? ["rojo", "Asignar un centro"] : !esNum(c.lat) ? ["amarillo", "Ubicar el centro"] : [j.validacion === "rojo" ? "rojo" : "amarillo", "Revisar la marca"];
-    return { k: "pendientes", e: u, titulo: e ? e.nombre : "Sin nombre", detalle: `${c ? c.nombre : "Sin centro"} · ${fmtDia(horaEfectiva(ent) || j.fecha + "T12:00:00-05:00")}${ent ? ", " + fmtHora(horaEfectiva(ent)) : ""}`, accion, ruta: "pendientes" };
-  }), ...bloqueadas.map((e) => ({ k: "pendientes", e: "amarillo", titulo: e.nombre, detalle: "Cuenta bloqueada tras 5 intentos de PIN", accion: "Generar código nuevo", ruta: "pendientes" }))];
+  return casos().map((x) => {
+    const filtrar = () => { ui.pend = x.tipo; }, ruta = "pendiente=" + x.id;
+    if (x.b) return { k: "pendientes", e: x.e, titulo: x.b.nombre, detalle: "Cuenta bloqueada tras 5 intentos de PIN", accion: x.accion, ruta, filtrar };
+    const ent = x.j.marcas.find((m) => m.tipo === "entrada");
+    return { k: "pendientes", e: x.e, titulo: empleadaPorId(x.j.empleada_id)?.nombre || "Sin nombre", detalle: `${centroPorId(x.j.centro_id)?.nombre || "Sin centro"} · ${fmtDia(horaEfectiva(ent) || x.j.fecha + "T12:00:00-05:00")}${ent ? ", " + fmtHora(horaEfectiva(ent)) : ""}`, accion: x.accion, ruta, filtrar };
+  });
 }
 function buscables() {
   return [...datos.empleadas.map((e) => ({ g: "Empleadas", t: e.nombre, d: [centroPorId(e.centro_habitual_id)?.nombre, textoAcceso(e)].filter(Boolean).join(" · "), k: e.cedula, run: () => { Intranet.ir("empleadas"); abrirFormEmpleada(e); } })),
@@ -124,12 +153,12 @@ function filaPendiente(j) {
   const sal = j.marcas.find((m) => m.tipo === "salida");
   const abiertaVieja = sinSalida(j);
 
-  let tipo = j.validacion, etiqueta, explica;
+  const { e: tipo, t: etiqueta } = clasificar(j); let explica;
   const conGps = [ent, sal].find((m) => m && esNum(m.lat));
-  if (abiertaVieja) { tipo = "abierta"; etiqueta = "Sin salida"; explica = `No marcó la salida el ${fmtDia(j.fecha + "T12:00:00-05:00")}. Ciérrela con la hora que confirme con ella o con el cliente.`; }
-  else if (!c && porWhatsApp(j)) { etiqueta = "Sin centro"; explica = conGps ? "No había un centro cerca. Tiene ubicación:" : "No había un centro cerca, sin ubicación."; }
-  else if (!c) { etiqueta = "Sin centro"; explica = conGps ? "Marcó «Mi centro no aparece». Tiene ubicación:" : "Marcó «Mi centro no aparece», sin ubicación."; }
-  else if (!esNum(c.lat)) { etiqueta = "Centro sin ubicación"; explica = `${c.nombre} aún no tiene coordenadas.${conGps ? " Puede usar la ubicación de esta marca para el centro." : ""}`; }
+  if (abiertaVieja) { explica = `No marcó la salida el ${fmtDia(j.fecha + "T12:00:00-05:00")}. Ciérrela con la hora que confirme con ella o con el cliente.`; }
+  else if (!c && porWhatsApp(j)) { explica = conGps ? "No había un centro cerca. Tiene ubicación." : "No había un centro cerca, sin ubicación."; }
+  else if (!c) { explica = conGps ? 'Marcó "Mi centro no aparece". Tiene ubicación.' : 'Marcó "Mi centro no aparece", sin ubicación.'; }
+  else if (!esNum(c.lat)) { explica = `${c.nombre} aún no tiene coordenadas.${conGps ? " Puede usar la ubicación de esta marca para el centro." : ""}`; }
   else {
     const partes = [];
     for (const m of [ent, sal]) {
@@ -140,17 +169,16 @@ function filaPendiente(j) {
       else if (m.validacion === "rojo") partes.push(`${q} a ${m.distancia_m} m de ${c.nombre} (precisión ±${Math.round(m.precision_m || 0)} m)`);
       else if (m.validacion === "amarillo") partes.push(`${q} en ${c.nombre}, que no estaba en su programación`);
     }
-    etiqueta = j.validacion === "rojo" ? "Revisar" : "Para revisar";
     explica = partes.length ? partes.map((p) => p.endsWith(".") ? p : p + ".").join(" ") : "Revise la marca.";
   }
-  if (j.minutos_adicionales > 0) explica += ` Tiempo adicional: ${j.minutos_adicionales}\u00a0min («${j.motivo_adicional}»).`;
+  if (j.minutos_adicionales > 0) explica += ` Tiempo adicional: ${j.minutos_adicionales}\u00a0min ("${j.motivo_adicional}").`;
 
   const cont = h("div", { class: "pend" },
     estadoChip(tipo, etiqueta),
     h("div", { class: "quien" }, h("b", {}, e ? e.nombre : "—"),
       h("small", {}, `${fmtDia(horaEfectiva(ent) || j.fecha)} · ${fmtHora(horaEfectiva(ent))} – ${sal ? fmtHora(horaEfectiva(sal)) + (otroDia(ent, sal) ? ` (${fmtDia(horaEfectiva(sal))})` : "") : "…"}`),
       h("small", {}, c ? c.nombre : "Sin centro"), origenDe(j) ? h("small", {}, origenDe(j)) : null),
-    h("div", { class: "por" }, explica, conGps ? [" ", mapa(conGps.lat, conGps.lng), "."] : null),
+    h("div", { class: "por" }, explica, conGps && h("span", { class: "mapa" }, mapa(conGps.lat, conGps.lng))),
   );
   const fotos = h("div", { class: "fotos" }); fotos.hidden = true;
   const zonaForm = h("div", { class: "form-inline" }); zonaForm.hidden = true;
@@ -191,9 +219,9 @@ function filaPendiente(j) {
       const pintar = () => { dia.textContent = hora.value ? `Salida: ${fmtDia(leer().salida)}` : ""; };
       hora.addEventListener("input", pintar); pintar();
       formMotivo("Cerrar jornada", async (motivo) => {
-        if (!hora.value) throw new Error("Escriba la hora de salida.");
+        if (!hora.value) throw aviso("Escriba la hora de salida.");
         const { salida, error } = leer();
-        if (error) throw new Error(error);
+        if (error) throw aviso(error);
         await rpc("cerrar_jornada", { p_jornada_id: j.id, p_hora: salida.toISOString(), p_motivo: motivo });
       }, [hora, dia]);
     } }, "Cerrar con hora"));
@@ -201,9 +229,9 @@ function filaPendiente(j) {
   if (!c) {
     acc.append(h("button", { class: "btn chico", type: "button", onclick: () => {
       const sel = h("select", { "aria-label": "Centro" }, h("option", { value: "" }, "Elija el centro…"), ...datos.centros.filter((x) => x.activo).map((x) => h("option", { value: x.id }, x.nombre)));
-      formMotivo("Asignar", async (motivo) => { if (!sel.value) throw new Error("Elija un centro."); await rpc("asignar_centro", { p_jornada_id: j.id, p_centro_id: sel.value, p_motivo: motivo }); }, [sel]);
+      formMotivo("Asignar", async (motivo) => { if (!sel.value) throw aviso("Elija un centro."); await rpc("asignar_centro", { p_jornada_id: j.id, p_centro_id: sel.value, p_motivo: motivo }); }, [sel]);
     } }, "Asignar a un centro"));
-    if (conGps) acc.append(h("button", { class: "btn sec chico", type: "button", onclick: () => { Intranet.ir("centros"); abrirFormCentro(null, { lat: conGps.lat, lng: conGps.lng }); } }, "Crear centro aquí"));
+    if (conGps) acc.append(h("button", { class: "btn sec chico", type: "button", onclick: () => { abrirFormCentro(null, { lat: conGps.lat, lng: conGps.lng }); } }, "Crear centro aquí"));
   } else if (!esNum(c.lat) && conGps) {
     acc.append(h("button", { class: "btn chico", type: "button", onclick: async (ev) => {
       ocupado(ev.currentTarget, true);
@@ -223,14 +251,34 @@ $("j-fecha").addEventListener("change", pintarJornadas);
 const moverDia = (n) => { const d = new Date($("j-fecha").value + "T12:00:00-05:00"); d.setDate(d.getDate() + n); $("j-fecha").value = new Intl.DateTimeFormat("en-CA", { timeZone: TZ }).format(d); pintarJornadas(); };
 $("j-ant").addEventListener("click", () => moverDia(-1));
 $("j-sig").addEventListener("click", () => moverDia(1));
+$("j-hoy").addEventListener("click", () => { $("j-fecha").value = hoyISO(); pintarJornadas(); });
+let turnoJ = 0, jorn = [], diaJ = "";
+const enTabla = (cols, x) => h("tr", { class: "fila-aviso" }, h("td", { colspan: String(cols) }, x));
 async function pintarJornadas() {
-  const cuerpo = $("j-cuerpo");
+  const cuerpo = $("j-cuerpo"), dia = $("j-fecha").value, yo = ++turnoJ; $("j-hoy").disabled = dia === hoyISO();
+  if (!dia) return;
+  // Nunca quedan a la vista las jornadas de un día con la fecha de otro.
+  if (dia !== diaJ) { $("j-filtros").replaceChildren(); cuerpo.replaceChildren(enTabla(7, huesos(4))); }
   const { data, error } = await sb.from("jornadas")
     .select("id,empleada_id,centro_id,fecha,estado,validacion,minutos_adicionales,motivo_adicional,nota_revision,revisada_en,marcas(tipo,registrada_en,hora_declarada,declarada,wa_evidencias(foto_origen))")
-    .eq("fecha", $("j-fecha").value).order("creado_en");
-  if (error) { if (await revisarSesion()) cuerpo.replaceChildren(h("tr", {}, h("td", { colspan: "7" }, "No se pudieron cargar."))); return; }
-  if (!data.length) { cuerpo.replaceChildren(h("tr", {}, h("td", { colspan: "7", class: "vacio" }, "No hay jornadas ese día."))); return; }
-  cuerpo.replaceChildren(...data.map((j) => {
+    .eq("fecha", dia).order("creado_en");
+  if (yo !== turnoJ) return;
+  if (error) { diaJ = ""; $("j-filtros").replaceChildren(); if (await revisarSesion()) cuerpo.replaceChildren(enTabla(7, falloCarga("las jornadas", pintarJornadas))); return; }
+  diaJ = dia; jorn = data; dibujarJornadas();
+}
+// En qué va una jornada, con los mismos nombres de Pendientes.
+function estadoJornada(j) {
+  if (j.validacion === "verde" && !sinSalida(j)) return j.estado === "abierta" ? ["abierta", "abierta", "Abierta"] : ["orden", "verde", "En orden"];
+  if (j.revisada_en) return ["orden", "verde", "Revisada"];
+  if (j.estado === "abierta" && !sinSalida(j)) return ["abierta", "abierta", "Abierta"];
+  const c = clasificar(j); return ["resolver", c.e, c.t];
+}
+function dibujarJornadas() {
+  const cuerpo = $("j-cuerpo"), zona = $("j-filtros"), con = jorn.map((j) => [j, ...estadoJornada(j)]), G = [["", "Todas"], ["resolver", "Por decidir"], ["abierta", "Abiertas"], ["orden", "En orden"]].map(([k, t]) => [k, t, con.filter((x) => !k || x[1] === k)]);
+  conservarFoco(zona, () => zona.replaceChildren(...(jorn.length ? [filtrosDe("Filtrar jornadas", G.map(([k, t, l]) => [k, t, l.length]), ui.jor, (k) => { ui.jor = k; dibujarJornadas(); })] : [])));
+  const ver = G.find(([k]) => k === ui.jor)[2];
+  if (!ver.length) { cuerpo.replaceChildren(enTabla(7, h("div", { class: "vacio" }, h("b", {}, jorn.length ? "Ninguna con este filtro" : "No hay jornadas ese día"), jorn.length ? "Elija otro filtro." : "Cambie la fecha para ver otro día."))); return; }
+  cuerpo.replaceChildren(...ver.map(([j, , e, t]) => {
     const ent = j.marcas.find((m) => m.tipo === "entrada"), sal = j.marcas.find((m) => m.tipo === "salida");
     const horas = ent && sal ? ((new Date(horaEfectiva(sal)) - new Date(horaEfectiva(ent))) / 3600000) : null;
     const notas = [origenDe(j), j.minutos_adicionales ? `+${j.minutos_adicionales} min: ${j.motivo_adicional}` : "", sal?.declarada ? "salida declarada" : "", j.nota_revision || ""].filter(Boolean).join(" · ");
@@ -240,13 +288,35 @@ async function pintarJornadas() {
       h("td", { class: "h" }, fmtHora(horaEfectiva(ent))),
       h("td", { class: "h" }, sal ? fmtHora(horaEfectiva(sal)) : "—", otroDia(ent, sal) ? h("small", {}, fmtDia(horaEfectiva(sal))) : null),
       h("td", { class: "num h" }, horas != null ? fmtDuracion(horas) : "—"),
-      h("td", {}, j.estado === "abierta" ? estadoChip("abierta") : estadoChip(j.validacion, j.revisada_en && j.validacion !== "verde" ? "Revisada" : null)),
+      h("td", {}, e !== "verde" && e !== "abierta" && pend.some((x) => x.id === j.id) ? h("a", { href: "#pendiente=" + j.id, class: "estado-enlace", title: "Resolver en Pendientes" }, estadoChip(e, t)) : estadoChip(e, t)),
       h("td", {}, h("small", {}, notas || "")));
   }));
 }
 
+/* ───────── Panel lateral: editar sin perder la lista ───────── */
+const lat = $("lateral"); let sucio = false;
+function abrirPanel(f) {
+  for (const x of [$("emp-form"), $("centro-form")]) x.hidden = x !== f;
+  sucio = false; if (!lat.open) lat.showModal(); lat.scrollTop = 0; lat.setAttribute("aria-label", f.querySelector("h2").textContent);
+  const t = f.querySelector("h2"); t.tabIndex = -1; t.focus();
+}
+function cerrarPanel(descartar) {
+  const a = lat.querySelector(".panel:not([hidden]) .descartar");
+  if (sucio && !descartar && a) { a.hidden = false; a.querySelector(".sec").focus(); return; }
+  sucio = false; lat.close();
+}
+lat.addEventListener("input", () => { sucio = true; });
+lat.addEventListener("click", (ev) => {
+  if (ev.target.closest(".horarios button")) sucio = true;
+  const c = lat.getBoundingClientRect(); if (ev.target === lat && ev.clientX && ev.clientX < c.left) cerrarPanel();
+});
+lat.addEventListener("cancel", (ev) => { ev.preventDefault(); cerrarPanel(); });
+const piePanel = (...botones) => h("div", { class: "pie-panel" }, h("div", { class: "descartar", role: "alert", hidden: true }, h("span", {}, "Hay cambios sin guardar."), h("button", { class: "btn peligro chico", type: "button", onclick: () => cerrarPanel(true) }, "Descartar"), h("button", { class: "btn sec chico", type: "button", onclick: (ev) => { ev.currentTarget.parentNode.hidden = true; } }, "Seguir editando")),
+  h("button", { class: "btn sec", type: "button", onclick: () => cerrarPanel() }, "Cerrar"), ...botones);
+
 /* ───────── Empleadas ───────── */
-$("emp-buscar").addEventListener("input", () => pintarEmpleadas());
+const conPausa = (fn) => { let t; return () => { clearTimeout(t); t = setTimeout(fn, 180); }; };
+$("emp-buscar").addEventListener("input", conPausa(() => pintarEmpleadas()));
 $("b-nueva-emp").addEventListener("click", () => abrirFormEmpleada(null));
 function textoAcceso(e) {
   const a = datos.accesos.get(e.id);
@@ -256,35 +326,47 @@ function textoAcceso(e) {
   if (a.codigo_vigente) return "Código entregado";
   return "Código vencido";
 }
+const PERFIL = { LS: "Lunes a sábado", LV: "Lunes a viernes", DF: "Domingos y festivos", SN: "Supernumeraria" };
+const CHIP_ACCESO = { "Sin código": "amarillo", "Código vencido": "amarillo", Bloqueada: "rojo", Activa: "verde", "Código entregado": "abierta" };
+const necesitaCodigo = (e) => e.activa && ["Sin código", "Código vencido", "Bloqueada"].includes(textoAcceso(e));
+// Lista con filtros y buscador: la usan Empleadas y Centros.
+function listaMaestra({ cuerpo, zona, cols, que, todos, grupos, clave, texto, busca, fila, vacio }) {
+  const c = $(cuerpo), z = $(zona), pie = c.closest(".tabla-envoltura").nextElementSibling; if (pie?.classList.contains("tarea-mas")) pie.remove();
+  const otra = async () => { await cargarMaestros(); Intranet.contadores(); PINTAR[clave === "emp" ? "empleadas" : "centros"](); };
+  if (!todos.length) { z.replaceChildren(); c.replaceChildren(enTabla(cols, falloMaestros ? falloCarga(que, otra) : h("div", { class: "vacio" }, h("b", {}, vacio[0]), vacio[1]))); return; }
+  const q = norm($(busca).value).trim(), base = todos.filter((x) => !q || norm(texto(x)).includes(q)), G = grupos.map(([k, t, f]) => [k, t, base.filter(f)]);
+  conservarFoco(z, () => z.replaceChildren(filtrosDe("Filtrar " + que, G.filter(([k, , l]) => !k || l.length || k === ui[clave]).map(([k, t, l]) => [k, t, l.length]), ui[clave], (k) => { ui[clave] = k; PINTAR[clave === "emp" ? "empleadas" : "centros"](); })));
+  const ver = G.find(([k]) => k === ui[clave])[2]; c.replaceChildren();
+  if (falloMaestros) c.append(enTabla(cols, h("p", { class: "nota mal" }, "No se pudo actualizar. Esto es lo último que se cargó. ", h("button", { type: "button", class: "enlace", onclick: otra }, "Reintentar"))));
+  if (!ver.length) { c.append(enTabla(cols, h("div", { class: "vacio" }, h("b", {}, "Sin resultados"), q ? "Pruebe con otra palabra o con otro filtro." : "Elija otro filtro."))); return; }
+  c.closest(".tabla-envoltura").after(porTandas(c, ver, fila));
+}
+const abreFila = (fn) => (ev) => { if (!ev.target.closest("button,a") && !getSelection().toString()) fn(); };
 function pintarEmpleadas() {
-  const cuerpo = $("emp-cuerpo");
-  if (!datos.empleadas.length) { cuerpo.replaceChildren(h("tr", {}, h("td", { colspan: "7", class: "vacio" }, "Aún no hay empleadas. Cree la primera con «Nueva empleada»."))); return; }
-  const q = norm($("emp-buscar").value), ver = datos.empleadas.filter((e) => !q || norm([e.nombre, e.cedula, centroPorId(e.centro_habitual_id)?.nombre].join(" ")).includes(q));
-  if (!ver.length) { cuerpo.replaceChildren(h("tr", {}, h("td", { colspan: "7", class: "vacio" }, h("b", {}, "Sin resultados"), "Pruebe con otra palabra."))); return; }
-  cuerpo.replaceChildren(...ver.map((e) => h("tr", {},
-    h("td", {}, h("b", {}, e.nombre), e.activa ? null : h("small", {}, "Inactiva")),
-    h("td", {}, e.cedula), h("td", {}, e.perfil), h("td", {}, e.puesto === "movil" ? "Móvil" : "Fijo"),
-    h("td", {}, centroPorId(e.centro_habitual_id)?.nombre || "—"),
-    h("td", {}, textoAcceso(e)),
-    h("td", { class: "acciones" },
-      h("button", { class: "btn sec chico", type: "button", onclick: () => abrirFormEmpleada(e) }, "Editar"),
-      h("button", { class: "btn sec chico", type: "button", onclick: async () => { await abrirFormEmpleada(e); await generarCodigo(e, $("emp-form")); } }, "Código de acceso")))));
+  listaMaestra({ cuerpo: "emp-cuerpo", zona: "emp-filtros", cols: 7, que: "las empleadas", todos: datos.empleadas, clave: "emp", busca: "emp-buscar", vacio: ["Aún no hay empleadas", 'Cree la primera con "Nueva empleada".'],
+    texto: (e) => [e.nombre, e.cedula, centroPorId(e.centro_habitual_id)?.nombre].join(" "),
+    grupos: [["", "Activas", (e) => e.activa], ["codigo", "Necesitan código", necesitaCodigo], ["espera", "Código entregado", (e) => e.activa && textoAcceso(e) === "Código entregado"], ["inactivas", "Inactivas", (e) => !e.activa]],
+    fila: (e) => h("tr", { onclick: abreFila(() => abrirFormEmpleada(e)) },
+      h("td", {}, h("button", { type: "button", class: "nombre", onclick: () => abrirFormEmpleada(e) }, e.nombre), e.activa ? null : h("small", {}, "Inactiva")),
+      h("td", {}, e.cedula), h("td", {}, PERFIL[e.perfil] || e.perfil), h("td", {}, e.puesto === "movil" ? "Móvil" : "Fijo"),
+      h("td", {}, centroPorId(e.centro_habitual_id)?.nombre || "—"),
+      h("td", {}, estadoChip(CHIP_ACCESO[textoAcceso(e)], textoAcceso(e))),
+      h("td", { class: "acciones" }, necesitaCodigo(e) && h("button", { class: "btn sec chico", type: "button", onclick: async () => { await abrirFormEmpleada(e); await generarCodigo(e, $("emp-form")); } }, "Generar código"))) });
 }
 async function generarCodigo(e, contenedor) {
   const { data, error } = await sb.rpc("generar_codigo", { p_empleada_id: e.id });
   if (error) { toast(errorTexto(error), "error"); return; }
   const nombre = e.nombre.split(" ")[0];
-  const mensaje = `Hola ${nombre}, este es su acceso a la planilla digital de Action Clean:\n\n1. Abra este enlace en Chrome o Safari (no dentro de WhatsApp): ${URL_APP}\n2. Escriba su cédula y este código: *${data}*\n3. Cree un PIN de 6 números que solo usted conozca.\n\nEl código vence en 7 días.`;
+  const mensaje = `Hola, ${nombre}. Este es su acceso a la planilla digital de Action Clean:\n\n1. Abra este enlace en Chrome o Safari (no dentro de WhatsApp): ${URL_APP}\n2. Escriba su cédula y este código: *${data}*\n3. Cree un PIN de 6 números que solo usted conozca.\n\nEl código vence en 7 días.`;
   const caja = h("div", { class: "codigo" },
     h("div", {}, h("div", {}, `Código para ${e.nombre}`), h("b", {}, data), h("small", {}, "Vence en 7 días. Solo se muestra esta vez.")),
-    h("button", { class: "btn chico", type: "button", onclick: async () => { await navigator.clipboard.writeText(mensaje); toast("Mensaje copiado. Péguelo en WhatsApp."); } }, "Copiar mensaje para WhatsApp"));
+    h("button", { class: "btn chico", type: "button", onclick: () => copiarTexto(mensaje, "Mensaje copiado. Péguelo en WhatsApp.") }, "Copiar mensaje para WhatsApp"));
   contenedor.querySelector(".codigo")?.remove();
-  contenedor.append(caja);
+  const pie = contenedor.querySelector(".pie-panel"); pie ? pie.before(caja) : contenedor.append(caja); caja.scrollIntoView({ block: "nearest" });
   await cargarMaestros();
   // En Pendientes no se repinta: la fila desaparecería con el código antes de copiarlo.
-  if (!$("vista-empleadas").hidden) pintarEmpleadasSinForm();
+  if (!$("vista-empleadas").hidden) pintarEmpleadas();
 }
-function pintarEmpleadasSinForm() { const f = $("emp-form"); const abierto = !f.hidden; pintarEmpleadas(); f.hidden = !abierto; }
 
 async function abrirFormEmpleada(e) {
   const f = $("emp-form");
@@ -327,12 +409,12 @@ async function abrirFormEmpleada(e) {
     err,
   ];
   partes.push(horarios.caja);
-  partes.push(h("div", { class: "pie-panel" },
-    h("button", { class: "btn sec", type: "button", onclick: () => { f.hidden = true; } }, "Cerrar"),
-    e ? h("button", { class: "btn sec", type: "button", onclick: () => generarCodigo(e, f) }, "Generar código de acceso") : null,
-    guardar));
-  f.replaceChildren(...partes); f.hidden = false;
-  f.scrollIntoView({ behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", block: "start" });
+  // Con acceso vigente se confirma primero: el código nuevo reemplaza al anterior.
+  const acceso = e && textoAcceso(e), vigente = ["Activa", "Código entregado"].includes(acceso);
+  const confirma = h("div", { class: "nota rev confirma", role: "alert", hidden: true }, h("span", {}, acceso === "Activa" ? "Ya tiene acceso. Genere otro código solo si olvidó su PIN o cambió de celular." : "Ya tiene un código sin usar. Si genera otro, el anterior deja de servir."),
+    h("button", { class: "btn chico", type: "button", onclick: () => { confirma.hidden = true; generarCodigo(e, f); } }, "Generar otro"), h("button", { class: "btn sec chico", type: "button", onclick: () => { confirma.hidden = true; } }, "Cancelar"));
+  partes.push(confirma, piePanel(e?.activa && h("button", { class: "btn sec", type: "button", onclick: () => { if (vigente) { confirma.hidden = false; confirma.scrollIntoView({ block: "nearest" }); confirma.querySelector("button").focus(); } else generarCodigo(e, f); } }, "Generar código"), guardar));
+  f.replaceChildren(...partes); abrirPanel(f);
 }
 
 const DIAS = [[1, "L"], [2, "M"], [3, "X"], [4, "J"], [5, "V"], [6, "S"], [7, "D"]];
@@ -425,20 +507,18 @@ async function bloqueHorarios(e, ficha) {
 }
 
 /* ───────── Centros ───────── */
-$("centro-buscar").addEventListener("input", () => pintarCentros());
+$("centro-buscar").addEventListener("input", conPausa(() => pintarCentros()));
 $("b-nuevo-centro").addEventListener("click", () => abrirFormCentro(null));
 function pintarCentros() {
-  const cuerpo = $("centro-cuerpo");
-  if (!datos.centros.length) { cuerpo.replaceChildren(h("tr", {}, h("td", { colspan: "6", class: "vacio" }, "Aún no hay centros. Cree el primero con «Nuevo centro»."))); return; }
-  const q = norm($("centro-buscar").value), ver = datos.centros.filter((c) => !q || norm([c.nombre, clientePorId(c.cliente_id)?.nombre, c.direccion].join(" ")).includes(q));
-  if (!ver.length) { cuerpo.replaceChildren(h("tr", {}, h("td", { colspan: "6", class: "vacio" }, h("b", {}, "Sin resultados"), "Pruebe con otra palabra."))); return; }
-  cuerpo.replaceChildren(...ver.map((c) => h("tr", {},
-    h("td", {}, h("b", {}, c.nombre), c.activo ? null : h("small", {}, "Inactivo")),
-    h("td", {}, clientePorId(c.cliente_id)?.nombre || "—"),
-    h("td", {}, c.direccion || "—"),
-    h("td", {}, esNum(c.lat) ? estadoChip("verde", c.coordenadas_confirmadas ? "Confirmada" : "Registrada") : estadoChip("amarillo", "Sin ubicación")),
-    h("td", { class: "num" }, `${c.radio_m} m`),
-    h("td", { class: "acciones" }, h("button", { class: "btn sec chico", type: "button", onclick: () => abrirFormCentro(c) }, "Editar")))));
+  listaMaestra({ cuerpo: "centro-cuerpo", zona: "centro-filtros", cols: 6, que: "los centros", todos: datos.centros, clave: "centro", busca: "centro-buscar", vacio: ["Aún no hay centros", 'Cree el primero con "Nuevo centro".'],
+    texto: (c) => [c.nombre, clientePorId(c.cliente_id)?.nombre, c.direccion].join(" "),
+    grupos: [["", "Activos", (c) => c.activo], ["ubicar", "Sin ubicación", (c) => c.activo && !esNum(c.lat)], ["inactivos", "Inactivos", (c) => !c.activo]],
+    fila: (c) => h("tr", { onclick: abreFila(() => abrirFormCentro(c)) },
+      h("td", {}, h("button", { type: "button", class: "nombre", onclick: () => abrirFormCentro(c) }, c.nombre), c.activo ? null : h("small", {}, "Inactivo")),
+      h("td", {}, clientePorId(c.cliente_id)?.nombre || "—"),
+      h("td", {}, c.direccion || "—"),
+      h("td", {}, esNum(c.lat) ? estadoChip("verde", c.coordenadas_confirmadas ? "Confirmada" : "Registrada") : estadoChip("amarillo", "Sin ubicación")),
+      h("td", { class: "num" }, `${c.radio_m} m`), h("td", { class: "acciones" }, icono("sigue", "ico flecha"))) });
 }
 function abrirFormCentro(c, coordsIniciales) {
   const f = $("centro-form");
@@ -447,8 +527,8 @@ function abrirFormCentro(c, coordsIniciales) {
   const nombre = h("input", { value: c?.nombre || "", required: true, maxlength: "120" });
   const direccion = h("input", { value: c?.direccion || "", maxlength: "200" });
   const ini = coordsIniciales || (c && esNum(c.lat) ? { lat: c.lat, lng: c.lng } : null);
-  const ubic = h("input", { value: ini ? `${ini.lat}, ${ini.lng}` : "", placeholder: "Enlace de Google Maps o «6.2442, -75.5812»" });
-  const lectura = h("span", { class: "ayuda" }, ini ? "Ubicación lista." : "Abra el sitio en Google Maps en el computador y copie la dirección de la barra del navegador, o escriba «latitud, longitud».");
+  const ubic = h("input", { value: ini ? `${ini.lat}, ${ini.lng}` : "", placeholder: 'Enlace de Google Maps o "6.2442, -75.5812"' });
+  const lectura = h("span", { class: "ayuda" }, ini ? "Ubicación lista." : 'Abra el sitio en Google Maps en el computador y copie la dirección de la barra del navegador, o escriba "latitud, longitud".');
   ubic.addEventListener("input", () => { const k = coordenadasDe(ubic.value); lectura.textContent = k ? `Ubicación leída: ${k.lat.toFixed(5)}, ${k.lng.toFixed(5)}` : ubic.value ? "No se reconoce una ubicación en ese texto." : ""; });
   const radio = h("input", { type: "number", min: "30", max: "2000", step: "10", value: String(c?.radio_m || 150) });
   const activo = h("select", {}, h("option", { value: "1", selected: c?.activo !== false }, "Activo"), h("option", { value: "0", selected: c?.activo === false }, "Inactivo"));
@@ -472,7 +552,7 @@ function abrirFormCentro(c, coordsIniciales) {
     ocupado(guardar, false);
     if (r.error) { err.textContent = errorTexto(r.error); err.hidden = false; return; }
     toast(c ? "Centro actualizado." : "Centro creado. Ya aparece en la app de las empleadas.");
-    f.hidden = true; await cargarMaestros(); pintarCentros();
+    cerrarPanel(true); await cargarMaestros(); pintarCentros(); if (!$("vista-pendientes").hidden) pintarPendientes();
   } }, c ? "Guardar cambios" : "Crear centro");
   f.replaceChildren(
     h("h2", {}, c ? `Editar · ${c.nombre}` : "Nuevo centro"), listaCl,
@@ -484,10 +564,9 @@ function abrirFormCentro(c, coordsIniciales) {
       h("label", { class: "campo" }, "Radio (metros)", radio, h("span", { class: "ayuda" }, "Distancia aceptada. 150 m por defecto; más en edificios grandes.")),
       h("label", { class: "campo" }, "Estado", activo)),
     err,
-    h("div", { class: "pie-panel" }, h("button", { class: "btn sec", type: "button", onclick: () => { f.hidden = true; } }, "Cerrar"), guardar));
-  f.hidden = false;
-  f.scrollIntoView({ behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", block: "start" });
+    piePanel(guardar));
+  abrirPanel(f);
 }
 
-return { cargar: async () => { await cargarMaestros(); await cargarPendientes(); }, pintar: (v) => PINTAR[v](), tareas, buscables, fallo: () => falloMaestros || falloPend, alEntrar: () => { $("j-fecha").value = hoyISO(); } };
+return { cargar: async () => { await cargarMaestros(); await cargarPendientes(); }, pintar: (v, r) => PINTAR[v](r), tareas, buscables, fallo: () => falloMaestros || falloPend, olvidar: () => { Object.assign(datos, { centros: [], clientes: [], empleadas: [], horarios: [], accesos: new Map() }); pend = []; bloqueadas = []; jorn = []; diaJ = ""; Object.assign(ui, { pend: "", jor: "", emp: "", centro: "" }); }, alEntrar: () => { $("j-fecha").value = hoyISO(); } };
 })();

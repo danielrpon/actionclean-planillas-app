@@ -13,12 +13,12 @@ const AREA = { comercial: "Comercial", programacion: "Programación", seleccion:
 const DE_ROL = { admin: ["comercial", "seleccion", "programacion"], comercial: ["comercial"], operaciones: ["programacion"], rrhh: ["seleccion"] };
 const NOMBRE = Object.assign({}, ...Object.values(MODULOS).map((m) => m.vistas));
 const LLAVE = `ac-intranet-${ES_STAGING ? "staging" : "prod"}`, DESTINO = LLAVE + "-destino";
-const TOPE_INICIO = 6, FRESCO = 60000;
+const TOPE_INICIO = 4, FRESCO = 60000;
 const listos = new Set();   // módulos que ya trajeron sus datos
 let ultima = null, yo = null, rol = null, mods = [], cargadoEn = 0;
 
 const moduloDe = (v) => Object.keys(MODULOS).find((k) => v in MODULOS[k].vistas);
-const vistaDe = (r) => /^lead=\d+$/.test(r) ? "leads" : /^aspirante=[0-9a-f-]{36}$/.test(r) ? "aspirantes" : r;
+const vistaDe = (r) => /^lead=\d+$/.test(r) ? "leads" : /^aspirante=[0-9a-f-]{36}$/.test(r) ? "aspirantes" : /^pendiente=[0-9a-f-]{36}$/.test(r) ? "pendientes" : r;
 const leer = (k) => { try { return localStorage.getItem(k); } catch { return null; } };
 const guardar = (k, v) => { try { v == null ? localStorage.removeItem(k) : localStorage.setItem(k, v); } catch { /* navegación privada */ } };
 
@@ -43,7 +43,8 @@ async function iniciar() {
 function mostrarIngreso(texto) {
   yo = null; mods = []; listos.clear();
   document.body.dataset.sesion = "no"; $("v-cargando").hidden = true; $("v-login").hidden = false;
-  if ($("buscador").open) $("buscador").close();
+  for (const d of document.querySelectorAll("dialog[open]")) d.close();
+  Object.values(MODULOS).forEach((m) => m.obj.olvidar?.()); tandas.clear();
   // No dejar datos en pantalla de una sesión que terminó.
   $("vista-dinamica").replaceChildren(); for (const id of ["pend-lista", "j-cuerpo", "emp-cuerpo", "centro-cuerpo", "emp-form", "centro-form"]) $(id).replaceChildren();
   $("emp-form").hidden = $("centro-form").hidden = true;
@@ -100,13 +101,25 @@ $("f-login").addEventListener("submit", async (ev) => {
   if (error && !/signups? not allowed|not found/i.test(m)) return falla("No se pudo enviar el enlace. Intente de nuevo o avise a Administración.");
   zona.replaceChildren(`Si ${correo} tiene acceso, le llega un enlace en unos minutos. Ábralo en este mismo equipo y navegador.`); zona.hidden = false;
 });
-$("b-salir").addEventListener("click", async () => { yo = null; await sb.auth.signOut({ scope: "local" }); location.replace(location.pathname); });
+$("b-salir").addEventListener("click", async () => { yo = null; Seleccion.olvidar(); try { sessionStorage.clear(); } catch { /* sin almacenamiento */ } await sb.auth.signOut({ scope: "local" }); location.replace(location.pathname); });
 
 /* ───────── Navegación ───────── */
+history.scrollRestoration = "manual";
+const alturas = {};   // por dónde iba cada lista
 function ir(r, reemplazar) {
+  if (ultima) alturas[ultima] = scrollY;
   if (location.hash !== "#" + r) history[reemplazar ? "replaceState" : "pushState"](null, "", "#" + r);
-  $("toast").hidden = true; abrirNav(false); pintar(); scrollTo(0, 0); $("main").focus({ preventScroll: true });
+  llegar();
 }
+// Al volver de una ficha, la lista queda donde estaba y muestra cuál se acaba de ver.
+function llegar() {
+  const antes = (ultima || "").slice(1), r = location.hash.slice(1) || "inicio", volvio = antes.includes("=") && vistaDe(antes) === r;
+  if (!r.includes("=") && !volvio) tandas.clear();
+  elToast.hidden = true; abrirNav(false); pintar(); scrollTo(0, volvio ? alturas["#" + r] || 0 : 0); $("main").focus({ preventScroll: true });
+  const fila = volvio && document.querySelector(`#vista-dinamica tr[data-id="${antes.split("=")[1]}"]`);
+  if (fila) { fila.classList.add("recien"); fila.scrollIntoView({ block: "nearest" }); }
+}
+$("saltar").addEventListener("click", (ev) => { ev.preventDefault(); $("main").focus(); });
 function pintar() {
   if (!yo) return;
   let r = location.hash.slice(1) || "inicio", v = vistaDe(r);
@@ -118,9 +131,9 @@ function pintar() {
   const espera = permitido && m && !listos.has(m), fija = permitido && m === "programacion" && !espera;
   document.querySelectorAll(".vista").forEach((s) => { s.hidden = !(fija && s.id === "vista-" + v); });
   const din = $("vista-dinamica"); din.hidden = fija;
-  if (fija) { din.replaceChildren(); Programacion.pintar(v); }
+  if (fija) { din.replaceChildren(); Programacion.pintar(v, r); }
   else if (espera) din.replaceChildren(h("header", { class: "cab" }, h("h1", {}, NOMBRE[v])), huesos());
-  else din.replaceChildren(...(!permitido ? vSinAcceso() : v === "inicio" ? vInicio() : MODULOS[m].obj.vista(r)).flat().filter(Boolean));
+  else conservarFoco(din, () => din.replaceChildren(...(!permitido ? vSinAcceso() : v === "inicio" ? vInicio() : MODULOS[m].obj.vista(r)).flat().filter(Boolean)));
   document.title = `${v === "inicio" ? "Inicio" : NOMBRE[v]} · Intranet · Action Clean`;
   din.classList.toggle("en-inicio", v === "inicio");
   if (v === "inicio" && Date.now() - cargadoEn > FRESCO) refrescar();
@@ -142,7 +155,7 @@ function contadores() {
   });
 }
 document.querySelectorAll(".nav-item").forEach((b) => b.addEventListener("click", () => ir(b.dataset.vista)));
-for (const ev of ["hashchange", "popstate"]) addEventListener(ev, () => { if (!yo || location.hash === ultima) return; $("toast").hidden = true; abrirNav(false); pintar(); scrollTo(0, 0); $("main").focus({ preventScroll: true }); });
+for (const ev of ["hashchange", "popstate"]) addEventListener(ev, () => { if (!yo || location.hash === ultima) return; if (ultima) alturas[ultima] = scrollY; llegar(); });
 
 /* ───────── Inicio ───────── */
 function flecha() {
@@ -151,6 +164,11 @@ function flecha() {
 }
 const filaTarea = (x) => h("li", {}, h("button", { type: "button", class: "tarea-fila", onclick: () => ir(x.ruta) },
   h("span", { class: "tf-txt" }, h("b", {}, x.titulo), h("span", { class: "tf-det" }, x.detalle)), h("span", { class: "estado", dataset: { e: x.e } }, x.accion), flecha()));
+// Cuánto hay de cada tipo de trabajo: tocar un grupo abre la lista ya filtrada.
+function grupos(mias, primera) {
+  const G = new Map(); for (const x of mias) { const g = G.get(x.accion) || G.set(x.accion, { n: 0, urg: 0, x }).get(x.accion); g.n++; if (x.e === "rojo") g.urg++; }
+  return h("div", { class: "tipos" }, [...G].map(([t, g]) => h("button", { type: "button", class: "tipo", onclick: () => { g.x.filtrar?.(); ir(primera); } }, h("b", {}, g.n), h("span", {}, t), g.urg > 0 && h("small", {}, g.urg === g.n ? (g.n === 1 ? "urgente" : "todas urgentes") : plural(g.urg, "urgente", "urgentes")))));
+}
 const plural = (n, a, b) => `${n} ${n === 1 ? a : b}`;
 function vInicio() {
   const hoy = new Intl.DateTimeFormat("es-CO", { timeZone: TZ, weekday: "long", day: "numeric", month: "long" }).format(new Date());
@@ -164,8 +182,9 @@ function vInicio() {
       if (!listos.has(m)) return h("section", { class: "bandeja" }, h("div", { class: "bandeja-cab" }, h("h2", {}, t)), huesos(3));
       if (MODULOS[m].obj.fallo()) return null;
       return h("section", { class: "bandeja", "aria-labelledby": "t-" + m }, h("div", { class: "bandeja-cab" }, h("h2", { id: "t-" + m }, t), h("span", { class: "detalle" }, mias.length ? plural(mias.length, "pendiente", "pendientes") : "")),
+        mias.length > TOPE_INICIO && grupos(mias, primera),
         h("ol", { class: "tareas-lista" }, mias.length ? mias.slice(0, TOPE_INICIO).map(filaTarea) : h("li", { class: "vacio" }, h("b", {}, "Nada pendiente por ahora"), "Cuando algo necesite su acción, aparece aquí."),
-          mias.length > TOPE_INICIO && h("li", {}, h("button", { class: "enlace tarea-mas", type: "button", onclick: () => ir(primera) }, `Ver todo en ${NOMBRE[primera]} (${mias.length})`))));
+          mias.length > TOPE_INICIO && h("li", {}, h("button", { class: "enlace tarea-mas", type: "button", onclick: () => ir(primera) }, `Ver los ${mias.length} en ${NOMBRE[primera]}`))));
     }))];
 }
 function vSinAcceso() { return [h("div", { class: "vacio" }, h("b", {}, "Su perfil no incluye esta sección"), "Si la necesita, pídala a Administración. ", h("a", { href: "#inicio" }, "Volver a Inicio"))]; }
@@ -192,10 +211,12 @@ function filtrar() {
   items = grupos.flatMap(([, l]) => l); activo = 0;
   res.replaceChildren(...(items.length ? grupos.map(([g, l]) => h("div", { class: "res-grupo", role: "group", "aria-label": g }, h("p", { class: "res-cab", "aria-hidden": "true" }, g),
     l.map((x) => { const i = items.indexOf(x); return h("div", { class: "res-item", id: "r" + i, role: "option", "aria-selected": String(i === 0), onclick: () => elegir(i), onpointermove: () => { if (activo !== i) marcar(i); } }, h("b", {}, x.t), x.d && h("small", {}, x.d)); })))
-    : [h("p", { class: "res-vacio" }, `Nada coincide con "${q.value.trim()}". Pruebe con el nombre, el celular o el número de la cotización.`)]));
+    : [h("p", { class: "res-vacio" }, `Nada coincide con "${q.value.trim()}". Pruebe con ${guiaBuscar()}.`)]));
   if (items.length) q.setAttribute("aria-activedescendant", "r0"); else q.removeAttribute("aria-activedescendant");
 }
-function abrirBuscador() { abrirNav(false); menuU(false); fuentes = armarFuentes(); q.value = ""; filtrar(); dlg.showModal(); q.focus(); }
+const BUSCA = { comercial: "lead, celular o cotización", seleccion: "aspirante, documento o celular", programacion: "empleada, cédula o centro" };
+const guiaBuscar = () => mods.length === 1 ? BUSCA[mods[0]] : "el nombre, el celular o el número de la cotización";
+function abrirBuscador() { if ($("lateral").open) return; q.placeholder = mods.length === 1 ? BUSCA[mods[0]].replace(/^./, (x) => x.toUpperCase()) : "Nombre, centro, celular o cotización"; abrirNav(false); menuU(false); fuentes = armarFuentes(); q.value = ""; filtrar(); dlg.showModal(); q.focus(); }
 q.addEventListener("input", filtrar);
 q.addEventListener("keydown", (e) => {
   if (e.key === "ArrowDown") { e.preventDefault(); marcar(activo + 1); }

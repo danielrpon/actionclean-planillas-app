@@ -2,7 +2,7 @@
    Nunca innerHTML con datos: el DOM se arma con h(). La llave es la publicable; los permisos viven en la base (RLS). */
 "use strict";
 
-const VERSION = "i1.3.0";
+const VERSION = "i1.4.0";
 const ENTORNOS = {
   staging: { nombre: "Pruebas", url: "https://yunevkubrndtccgocwfg.supabase.co", llave: "sb_publishable_zkDa9TL99nHBMzTDPW4FRA_m7fEx2cq" },
   produccion: null,
@@ -28,14 +28,23 @@ function h(tag, attrs = {}, ...hijos) {
   for (const c of hijos.flat()) if (c != null && c !== false) el.append(c instanceof Node ? c : String(c));
   return el;
 }
-function toast(texto, tipo) {
-  const t = $("toast");
-  t.textContent = texto; t.dataset.tipo = tipo || ""; t.hidden = false;
-  clearTimeout(toast.t); toast.t = setTimeout(() => { t.hidden = true; }, 3500);
+/* Aviso corto. Los errores se quedan hasta cerrarlos o corregir el dato; los demás se van solos.
+   accion = { t, run } agrega un botón, por ejemplo «Deshacer». Con un panel abierto sale encima de él. */
+const elToast = $("toast");
+function toast(texto, tipo, accion) {
+  const mal = tipo === "error", sitio = document.querySelector("dialog[open]") || document.body;
+  if (elToast.parentNode !== sitio) sitio.append(elToast);
+  elToast.setAttribute("role", mal ? "alert" : "status"); elToast.dataset.tipo = tipo || "";
+  elToast.replaceChildren(h("span", {}, texto), ...[accion && h("button", { type: "button", class: "toast-b", onclick: () => { elToast.hidden = true; accion.run(); } }, accion.t),
+    mal && h("button", { type: "button", class: "toast-x", "aria-label": "Cerrar el aviso", onclick: () => { elToast.hidden = true; } }, icono("cerrar"))].filter(Boolean));
+  elToast.hidden = false; clearTimeout(toast.t);
+  if (!mal) toast.t = setTimeout(() => { elToast.hidden = true; }, accion ? 8000 : 3500);
 }
+document.addEventListener("input", () => { if (elToast.dataset.tipo === "error") elToast.hidden = true; });
+document.addEventListener("close", () => { if (elToast.parentNode !== document.body) document.body.append(elToast); }, true);
 
 /* ───────── Piezas comunes de las fichas y las listas ───────── */
-const ICONOS = { atras: "m15 6-6 6 6 6", sigue: "m9 6 6 6-6 6", ok: "m5 12.5 4.5 4.5L19 7.5", copiar: "M9 9h9.5A1.5 1.5 0 0 1 20 10.5v8A1.5 1.5 0 0 1 18.5 20h-8A1.5 1.5 0 0 1 9 18.5ZM15 9V5.5A1.5 1.5 0 0 0 13.5 4h-8A1.5 1.5 0 0 0 4 5.5v8A1.5 1.5 0 0 0 5.5 15H9" };
+const ICONOS = { cerrar: "M6 6l12 12M18 6 6 18", atras: "m15 6-6 6 6 6", sigue: "m9 6 6 6-6 6", ok: "m5 12.5 4.5 4.5L19 7.5", copiar: "M9 9h9.5A1.5 1.5 0 0 1 20 10.5v8A1.5 1.5 0 0 1 18.5 20h-8A1.5 1.5 0 0 1 9 18.5ZM15 9V5.5A1.5 1.5 0 0 0 13.5 4h-8A1.5 1.5 0 0 0 4 5.5v8A1.5 1.5 0 0 0 5.5 15H9" };
 function icono(n, clase = "ico") {
   const s = document.createElementNS("http://www.w3.org/2000/svg", "svg"), p = document.createElementNS("http://www.w3.org/2000/svg", "path");
   s.setAttribute("viewBox", "0 0 24 24"); s.setAttribute("class", clase); s.setAttribute("aria-hidden", "true"); p.setAttribute("d", ICONOS[n]); s.append(p); return s;
@@ -58,17 +67,42 @@ function actividad(clave, leer) {
   const pinta = () => {
     const f = A.filas;
     ol.replaceChildren(...(f ? (A.todo ? f : f.slice(0, ULTIMOS)).map((x) => h("li", {}, h("b", {}, x.t), h("small", {}, [x.d, x.en].filter(Boolean).join(" · ")))) : [h("li", { class: "hueso" }), h("li", { class: "hueso" }), h("li", { class: "hueso" })]));
-    mas.hidden = !f || f.length <= ULTIMOS; mas.textContent = A.todo ? "Ver menos" : `Ver más (${f ? f.length - ULTIMOS : 0})`; mas.setAttribute("aria-expanded", String(A.todo));
+    mas.hidden = !f || f.length <= ULTIMOS; mas.textContent = A.todo ? "Ver menos" : `Ver ${f ? f.length - ULTIMOS : 0} más`; mas.setAttribute("aria-expanded", String(A.todo));
   };
   pinta();
-  leer().then((f) => { A.filas = f; pinta(); }, () => { if (!A.filas) ol.replaceChildren(h("li", {}, "No se pudo cargar la actividad.")); });
+  const trae = () => leer().then((f) => { A.filas = f; pinta(); }, () => { if (!A.filas) ol.replaceChildren(h("li", {}, "No se pudo cargar la actividad. ", h("button", { type: "button", class: "enlace chico", onclick: () => { pinta(); trae(); } }, "Reintentar"))); });
+  trae();
   return h("section", { class: "tarjeta" }, h("h2", {}, "Actividad"), ol, mas);
 }
 // Las listas largas se dibujan de a 100: la pantalla responde igual con 100 que con 5.000.
-const TOPE_LISTA = 100;
-function porTandas(cuerpo, lista, fila) {
+const TOPE_LISTA = 100, tandas = new Map();   // tandas: cuántas filas tenía abiertas cada lista, para volver al mismo punto
+function porTandas(cuerpo, lista, fila, clave) {
   let n = 0; const pie = h("button", { type: "button", class: "enlace tarea-mas", onclick: () => tanda() });
-  const tanda = () => { cuerpo.append(...lista.slice(n, n + TOPE_LISTA).map(fila)); n += TOPE_LISTA; const q = lista.length - n; pie.hidden = q <= 0; pie.textContent = `Mostrar más (faltan ${q})`; };
-  tanda(); return pie;
+  const tanda = () => { cuerpo.append(...lista.slice(n, n + TOPE_LISTA).map(fila)); n += TOPE_LISTA; const q = lista.length - n; pie.hidden = q <= 0; pie.textContent = `Mostrar más (${q === 1 ? "falta 1" : `faltan ${q}`})`; if (clave) tandas.set(clave, n); };
+  const meta = (clave && tandas.get(clave)) || 0; do tanda(); while (n < meta && n < lista.length); return pie;
 }
 const huesos = (n = 5) => h("div", { class: "tabla-envoltura huesos", role: "status", "aria-label": "Cargando" }, Array.from({ length: n }, () => h("div", { class: "hueso" })));
+
+// Mismo aviso de carga fallida en todas las pantallas.
+const falloCarga = (que, reintentar) => h("div", { class: "vacio", role: "alert" }, h("b", {}, `No se pudieron cargar ${que}`), "Revise su conexión y vuelva a intentar.", h("p", {}, h("button", { type: "button", class: "btn sec chico", onclick: (ev) => { ev.currentTarget.disabled = true; reintentar(); } }, "Reintentar")));
+const filtrosDe = (rotulo, grupos, activo, elegir) => h("div", { class: "filtros", role: "group", "aria-label": rotulo }, grupos.map(([k, t, n]) => h("button", { type: "button", class: "filtro", "aria-pressed": String(activo === k), onclick: () => elegir(k) }, t, h("b", {}, n))));
+// Al volver a dibujar, el foco regresa al mismo control: quien usa teclado no pierde el lugar.
+function conservarFoco(zona, dibujar) {
+  const clave = (x) => (x.getAttribute("aria-label") || x.textContent).replace(/\d+/g, ""), a = document.activeElement, dentro = a && a !== zona && zona.contains(a), iguales = (t, k) => [...zona.querySelectorAll(t)].filter((x) => clave(x) === k);
+  const t = dentro && a.tagName, k = dentro && clave(a), i = dentro ? iguales(t, k).indexOf(a) : -1;
+  dibujar();
+  if (i >= 0 && !zona.contains(document.activeElement)) iguales(t, k)[i]?.focus({ preventScroll: true });
+}
+// Encabezado que ordena: primero de mayor a menor, luego al revés y luego el orden de siempre.
+function thOrden(texto, k, o, cambiar, clase) {
+  const mio = o?.k === k; return h("th", { class: clase, "aria-sort": mio ? (o.d < 0 ? "descending" : "ascending") : null }, h("button", { type: "button", class: "th-orden", onclick: () => cambiar(!mio ? { k, d: -1 } : o.d < 0 ? { k, d: 1 } : null) }, texto, h("span", { "aria-hidden": "true" }, mio ? (o.d < 0 ? "↓" : "↑") : "↕")));
+}
+const ordenar = (lista, o, valor) => o ? lista.slice().sort((a, b) => { const x = valor(a, o.k), y = valor(b, o.k); return x == null ? 1 : y == null ? -1 : (x < y ? -1 : x > y ? 1 : 0) * o.d; }) : lista;
+// Los filtros siguen puestos al recargar esta pestaña. Lo que se escribe en el buscador no se guarda.
+const F_LLAVE = "ac-filtros-";
+function recuperarFiltros(modulo, ui) { try { const g = JSON.parse(sessionStorage.getItem(F_LLAVE + modulo) || "{}"); for (const k of Object.keys(g)) if (typeof ui[k] === "string" && typeof g[k] === "string") ui[k] = g[k]; } catch { /* sin almacenamiento */ } }
+function recordarFiltros(modulo, ui, campos) { try { sessionStorage.setItem(F_LLAVE + modulo, JSON.stringify(Object.fromEntries(campos.map((c) => [c, ui[c]])))); } catch { /* sin almacenamiento */ } }
+// La base entrega hasta 1.000 filas por consulta: se piden por páginas hasta traerlas todas.
+async function traerTodo(consulta) {
+  const data = []; for (let n = 0; ; n += 1000) { const r = await consulta().range(n, n + 999); if (r.error) return r; data.push(...r.data); if (r.data.length !== 1000) return { data }; }
+}

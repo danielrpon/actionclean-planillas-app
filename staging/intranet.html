@@ -11,10 +11,11 @@
 <link rel="stylesheet" href="admin.css?v=i6">
 <link rel="stylesheet" href="comercial.css?v=i6">
 <link rel="stylesheet" href="intranet.css?v=i6">
-<link rel="stylesheet" href="seleccion.css?v=i15">
-<link rel="stylesheet" href="fichas.css?v=i15">
+<link rel="stylesheet" href="seleccion.css?v=i16">
+<link rel="stylesheet" href="fichas.css?v=i16">
 </head>
 <body data-sesion="no">
+<a class="saltar" href="#main" id="saltar">Saltar al contenido</a>
 <div class="tira" role="presentation"></div>
 
 <p class="cargando" id="v-cargando" role="status">Abriendo la intranet…</p>
@@ -91,13 +92,15 @@
     <section class="vista" id="vista-pendientes" hidden>
       <header class="cab"><div><h1>Pendientes</h1><p class="sub">Marcas que necesitan una decisión. Ninguna se perdió: todas quedaron guardadas.</p></div>
         <button class="btn sec chico" type="button" data-recargar>Actualizar</button></header>
+      <div class="barra" id="pend-filtros"></div>
       <div id="pend-lista" class="lista"></div>
     </section>
 
     <!-- Jornadas -->
     <section class="vista" id="vista-jornadas" hidden>
       <header class="cab"><div><h1>Jornadas</h1><p class="sub">Entradas y salidas por día.</p></div>
-        <div class="fecha"><button class="btn sec chico icono" type="button" id="j-ant" aria-label="Día anterior">‹</button><label class="fecha">Día <input id="j-fecha" type="date"></label><button class="btn sec chico icono" type="button" id="j-sig" aria-label="Día siguiente">›</button></div></header>
+        <div class="fecha"><button class="btn sec chico icono" type="button" id="j-ant" aria-label="Día anterior">‹</button><label class="fecha">Día <input id="j-fecha" type="date"></label><button class="btn sec chico icono" type="button" id="j-sig" aria-label="Día siguiente">›</button><button class="btn sec chico" type="button" id="j-hoy">Hoy</button></div></header>
+      <div class="barra" id="j-filtros"></div>
       <div class="tabla-envoltura"><table class="tabla">
         <thead><tr><th>Empleada</th><th>Centro</th><th>Entrada</th><th>Salida</th><th class="num">Horas</th><th>Estado</th><th>Nota</th></tr></thead>
         <tbody id="j-cuerpo"></tbody>
@@ -108,8 +111,8 @@
     <section class="vista" id="vista-empleadas" hidden>
       <header class="cab"><div><h1>Empleadas</h1><p class="sub">Ficha, centros y horarios, y acceso a la app.</p></div>
         <div class="barra-der"><input id="emp-buscar" type="search" placeholder="Nombre, cédula o centro" aria-label="Buscar empleadas" autocomplete="off"><button class="btn chico" type="button" id="b-nueva-emp">Nueva empleada</button></div></header>
-      <div id="emp-form" class="panel" hidden></div>
-      <div class="tabla-envoltura"><table class="tabla">
+      <div class="barra" id="emp-filtros"></div>
+      <div class="tabla-envoltura"><table class="tabla filas">
         <thead><tr><th>Nombre</th><th>Cédula</th><th>Perfil</th><th>Puesto</th><th>Centro habitual</th><th>Acceso</th><th></th></tr></thead>
         <tbody id="emp-cuerpo"></tbody>
       </table></div>
@@ -119,14 +122,17 @@
     <section class="vista" id="vista-centros" hidden>
       <header class="cab"><div><h1>Centros</h1><p class="sub">Los centros activos aparecen en la app de todas las empleadas.</p></div>
         <div class="barra-der"><input id="centro-buscar" type="search" placeholder="Centro, cliente o dirección" aria-label="Buscar centros" autocomplete="off"><button class="btn chico" type="button" id="b-nuevo-centro">Nuevo centro</button></div></header>
-      <div id="centro-form" class="panel" hidden></div>
-      <div class="tabla-envoltura"><table class="tabla">
+      <div class="barra" id="centro-filtros"></div>
+      <div class="tabla-envoltura"><table class="tabla filas">
         <thead><tr><th>Centro</th><th>Cliente</th><th>Dirección</th><th>Ubicación</th><th class="num">Radio</th><th></th></tr></thead>
         <tbody id="centro-cuerpo"></tbody>
       </table></div>
     </section>
   </main>
 </div>
+
+<!-- Panel lateral: editar sin perder la lista -->
+<dialog class="lateral" id="lateral" aria-label="Editar"><div id="emp-form" class="panel" hidden></div><div id="centro-form" class="panel" hidden></div></dialog>
 
 <!-- Buscador: personas, centros, leads, usuarios y acciones -->
 <dialog class="buscador" id="buscador" aria-label="Buscar en la intranet">
@@ -138,13 +144,13 @@
   <div class="resultados" id="resultados" role="listbox" aria-label="Resultados"></div>
 </dialog>
 
-<div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
+<div class="toast" id="toast" role="status" hidden></div>
 <script src="vendor/supabase.js"></script>
 <script src="turnos.js?v=i6"></script>
-<script src="nucleo.js?v=i15"></script>
-<script src="comercial.js?v=i15"></script>
-<script src="seleccion.js?v=i15"></script>
-<script src="programacion.js?v=i15"></script>
-<script src="intranet.js?v=i15"></script>
+<script src="nucleo.js?v=i16"></script>
+<script src="comercial.js?v=i16"></script>
+<script src="seleccion.js?v=i16"></script>
+<script src="programacion.js?v=i16"></script>
+<script src="intranet.js?v=i16"></script>
 </body>
 </html>
