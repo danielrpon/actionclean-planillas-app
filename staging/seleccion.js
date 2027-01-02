@@ -94,7 +94,9 @@ function siguiente(s) {
   if (s.etapa === "preseleccion") return mio("Decidir si se cita", sumarHabiles(desde, 1));
   if (s.etapa === "entrevista") {
     if (!p.cuando) return mio("Citar a entrevista", sumarHabiles(desde, 1));
-    return new Date(p.cuando) > new Date() ? { lista: "espera", e: "abierta", t: `Entrevista: ${fHora(p.cuando)}`, quien: YO } : mio("Calificar la entrevista", diaBog(p.cuando));
+    const resp = respuesta(s);
+    if (resp && !resp.va) return mio("No puede ese día: cambiar la cita", sumarHabiles(diaBog(resp.en), 1));
+    return new Date(p.cuando) > new Date() ? { lista: "espera", e: resp ? "verde" : "abierta", t: `${resp ? "Confirmó" : "Sin confirmar"}: ${fHora(p.cuando)}`, quien: YO } : mio("Calificar la entrevista", diaBog(p.cuando));
   }
   if (s.etapa === "cliente") return p.requiere ? { lista: hoy > sumarHabiles(desde, 2) ? "hacer" : "espera", e: hoy > sumarHabiles(desde, 2) ? "amarillo" : "abierta", t: `Espera a ${p.cliente}`, quien: "El cliente", limite: sumarHabiles(desde, 2) } : mio("Definir si el cliente aprueba", sumarHabiles(desde, 1));
   if (s.etapa === "examen") return mio("Registrar el concepto del examen", sumarHabiles(desde, 2));
@@ -154,7 +156,7 @@ const COL = {
   vive: ["Vive en", (s) => [s.municipio, h("small", {}, s.datos.barrio)]], horarios: ["Horarios", (s) => [lista("disponibilidad", s.datos.disponibilidad), h("small", {}, "Empieza: " + TXT.desde[s.datos.desde].toLowerCase())]],
   avisos: ["Avisos", (s) => s.avisos.length ? [s.avisos.includes("duplicada") && chip("amarillo", "Cédula repetida"), " ", s.avisos.includes("trabajo_antes") && chip("amarillo", "Ya trabajó aquí")] : "Sin avisos"],
   puntaje: ["Cuestionario", pts], certificados: ["Certificados", (s) => `${obligatorios(s).length - faltanArchivos(s).length} de ${obligatorios(s).length} recibidos`], antecedentes: ["Policía", antecedentes], eps: ["EPS", (s) => epsDe(s)?.nombre || (afiliar(s, "eps") ? `Por afiliar: ${afiliar(s, "eps")}` : pideEps(s) ? "No aparece en ADRES" : "Sin consultar")], experiencia: ["Experiencia", (s) => TXT.experiencia[s.datos.experiencia]],
-  cita: ["Cita", (s) => s.pasos.entrevista?.cuando ? [fHora(s.pasos.entrevista.cuando), h("small", {}, s.pasos.entrevista.modalidad === "virtual" ? "Virtual" : "Presencial")] : "Sin citar"], cliente: ["Cliente", (s) => s.pasos.cliente?.cliente || "Sin definir"], celular: ["Celular", (s) => s.celular],
+  cita: ["Cita", (s) => s.pasos.entrevista?.cuando ? [fHora(s.pasos.entrevista.cuando), h("small", {}, `${s.pasos.entrevista.modalidad === "virtual" ? "Virtual" : "Presencial"}, ${respuesta(s) ? (respuesta(s).va ? "confirmó" : "no puede ese día") : "sin confirmar"}`)] : "Sin citar"], cliente: ["Cliente", (s) => s.pasos.cliente?.cliente || "Sin definir"], celular: ["Celular", (s) => s.celular],
 };
 const conClara = { t: "Enviar enlace con Clara", sirve: (s) => !!s.conversacion_id && esperaEnlace(s), hacer: async (s) => { const { data, error } = await sb.rpc("sel_crear_acceso", { p_id: s.id }); if (error) return errorTexto(error); enlaceTarea[s.id + s.etapa] = new URL("proceso.html", location.href.split("#")[0]).href + "#" + data; const x = await mandar(s, textoClara(s)); return x.resultado === "ok" ? null : NO_ENVIO[x.resultado] || "No se pudo enviar. Intente de nuevo."; }, listo: (n) => n === 1 ? "Clara envió el mensaje a 1 persona." : `Clara envió el mensaje a ${n} personas.` };
 const pasar = (t, sirve, listo, sigue) => ({ t, sirve, listo, sigue, cerrar: true, hacer: async (s) => { const { error } = await sb.rpc("sel_paso", { p_id: s.id, p_etapa: s.etapa, p_accion: "pasa", p_datos: {} }); return error ? errorTexto(error) : null; } });
@@ -164,7 +166,7 @@ const EN_ETAPA = {
   cuestionario: { ayuda: "Marque a quienes les va a enviar el cuestionario. Quien no ha hablado con Clara no tiene casilla: su mensaje se copia desde la ficha.", cols: ["puntaje", "celular"], grupo: conClara },
   requisitos: { ayuda: "Policía, ADRES y los certificados se revisan en la ficha. Aquí puede volver a pedir lo que falta.", cols: ["antecedentes", "eps", "certificados"], grupo: conClara },
   preseleccion: { ayuda: "Marque a quienes va a citar. Quienes tienen un antecedente por revisar se deciden en su ficha.", cols: ["puntaje", "experiencia", "antecedentes"], grupo: pasar("Citar a entrevista", (s) => !porRevisar(s), (n) => n === 1 ? "1 persona pasó a entrevista. Falta guardar su cita." : `${n} personas pasaron a entrevista. Falta guardar cada cita.`, "entrevista") },
-  entrevista: { ayuda: "La cita y la calificación se registran en la ficha de cada persona.", cols: ["cita", "puntaje"] },
+  entrevista: { ayuda: "La cita y la calificación se registran en la ficha de cada persona. Aquí puede enviar la citación a varias.", cols: ["cita", "puntaje"], grupo: { t: "Enviar citación con Clara", sirve: (s) => !!s.conversacion_id && citaViva(s) && !respuesta(s), hacer: async (s) => { const x = await mandar(s, textoClara(s)); return x.resultado === "ok" ? null : NO_ENVIO[x.resultado] || "No se pudo enviar. Intente de nuevo."; }, listo: conClara.listo } },
   cliente: { ayuda: "La respuesta del cliente se registra en la ficha de cada persona.", cols: ["cliente", "vive"] },
   examen: { ayuda: "El concepto del examen se registra en la ficha de cada persona.", cols: ["vive", "celular"] },
   contrato: { ayuda: "Personas con el proceso completo.", cols: ["vive", "celular"] },
@@ -223,7 +225,7 @@ function cita(s, p) {
   const d = h("select", {}, dias.map((x) => h("option", { value: x, selected: x === primero, disabled: libres(x) <= 0 }, `${fSolo(x)} · ${x === mia ? "día de la cita" : libres(x) <= 0 ? "sin cupo" : libres(x) === 1 ? "queda 1 cupo" : `quedan ${libres(x)} cupos`}`)));
   const t = h("input", { type: "time", value: p.cuando ? horaBog(p.cuando) : "09:00" }), l = h("input", { type: "text", maxlength: 300, value: p.lugar || SEDE });
   const m = sel([["presencial", "Presencial"], ["virtual", "Virtual"]], p.modalidad || "presencial", { onchange: () => { if (m.value === "virtual" && l.value === SEDE) l.value = ""; else if (m.value === "presencial" && !l.value) l.value = SEDE; } });
-  return [h("div", { class: "rejilla" }, campo("Día", d), campo("Hora", t), campo("Modalidad", m), campo("Lugar o enlace", l)),
+  return [h("div", { class: "rejilla" }, campo("Día", d), campo("Hora", t), campo("Modalidad", m), campo("Lugar o enlace", l, "Dirección con la ciudad: sirve para el mapa.")),
     btn(p.cuando ? "Cambiar la cita" : "Guardar la cita", (ev) => { if (!t.value) { t.focus(); return toast("Elija la hora.", "error"); } mover(s, "citar", { cuando: `${d.value}T${t.value}:00-05:00`, modalidad: m.value, lugar: l.value }, "Cita guardada. Falta enviar el mensaje.", ev.currentTarget); }, p.cuando ? "sec" : "")];
 }
 const SEDE = "Carrera 69 N.º 46-15, Medellín";
@@ -319,7 +321,7 @@ function textoClara(s) {
   if (s.etapa === "requisitos" && url) { const rep = s._arch.filter((a) => a.estado === "repetir").map((a) => ARCHIVOS.find((x) => x[0] === a.tipo)[1].toLowerCase()), falta = faltanArchivos(s);
     if (!rep.length && falta.length === 1 && falta[0] === "eps") return `Hola, ${n}. Consultamos la página oficial y no encontramos tu EPS. Dinos cuál tienes o, si nunca has tenido, a cuál te quieres afiliar. Toma 1 minuto:\n\n${url}`;
     return rep.length ? `Hola, ${n}. Esta foto no se alcanza a leer: ${rep.join(", ")}. Por favor súbela otra vez aquí, no por este chat:\n\n${url}` : `¡Vas bien, ${n}! Para agendar tu entrevista necesitamos fotos de tu documento por los dos lados y el certificado de tu fondo de pensión${pideEps(s) ? ". También dinos cuál es tu EPS, porque no apareces en la consulta oficial" : ""}. Si tienes certificado de manipulación de alimentos o de alturas, agrégalo: suma, pero no es obligatorio.${s.conversacion_id ? "" : "\n\n¿No tienes el certificado? En el enlace te mostramos cómo sacarlo gratis. También sirve una planilla de un trabajo anterior donde se vea tu fondo."}\n\nSúbelas aquí, no por este chat:\n${url}`; }
-  if (s.etapa === "entrevista" && p.cuando) return `Hola, ${n}. Revisamos tu solicitud ${s.codigo} y queremos conocerte.\n\nEntrevista: ${fmt(p.cuando, { weekday: "long", day: "numeric", month: "long", hour: "numeric", minute: "2-digit" })}\n${p.modalidad === "virtual" ? "Enlace" : "Lugar"}: ${p.lugar}\n${p.modalidad === "virtual" ? "Ten a la mano" : "Trae"} tu documento de identidad. La entrevista no tiene ningún costo.\n\n¿Puedes asistir? Responde SÍ, o escríbenos si no puedes ese día.`;
+  if (s.etapa === "entrevista" && p.cuando) return `Hola, ${n}. Revisamos tu solicitud ${s.codigo} y queremos conocerte.\n\nEntrevista: ${fmt(p.cuando, { weekday: "long", day: "numeric", month: "long", hour: "numeric", minute: "2-digit" })}\n${p.modalidad === "virtual" ? "Enlace" : "Lugar"}: ${p.lugar}\n${p.modalidad === "virtual" ? "Ten a la mano" : "Trae"} tu documento de identidad. La entrevista no tiene ningún costo.\n\n¿Puedes asistir?${s.conversacion_id ? "" : " Responde SÍ, o escríbenos si no puedes ese día."}`;
   if (s.etapa === "examen") return `¡Felicitaciones, ${n}! Pasaste la entrevista. El siguiente paso es el examen médico de ingreso, que paga la empresa. Te escribimos con la fecha y el lugar.\n\nTodavía no empieces a trabajar: primero firmas el contrato y te afiliamos.`;
   return "";
 }
@@ -330,8 +332,11 @@ async function prepararEnlace(s, ev) {
   enlaceTarea[s.id + s.etapa] = new URL("proceso.html", location.href.split("#")[0]).href + "#" + data; pintar();
 }
 const NO_ENVIO = { fuera_de_ventana: "Han pasado más de 24 horas desde su último mensaje y WhatsApp no deja que Clara le escriba. Copie el mensaje y envíelo desde su celular.", cerrada: "Clara todavía no atiende aspirantes reales. Solo escribe a los números de prueba.", sin_chat: "Esta persona no ha hablado con Clara. Copie el mensaje y envíelo desde su celular.", sin_red: "No hay conexión. No sabemos si el mensaje salió: revise el historial antes de repetirlo." };
+// La respuesta vale solo para la cita que confirmó: si se cambia el día, vuelve a quedar sin confirmar.
+const citaViva = (s) => s.estado === "en_proceso" && s.etapa === "entrevista" && !!s.pasos.entrevista?.cuando && new Date(s.pasos.entrevista.cuando) > new Date();
+const respuesta = (s) => { const p = s.pasos.entrevista; return p?.respuesta && p.respuesta.cita === p.cuando ? p.respuesta : null; };
 async function mandar(s, texto) {
-  const { data } = await sb.auth.getSession(), f = new FormData(); f.append("accion", "mensaje"); f.append("id", s.id); f.append("texto", texto);
+  const { data } = await sb.auth.getSession(), f = new FormData(); f.append("accion", "mensaje"); f.append("id", s.id); f.append("texto", texto); if (citaViva(s)) f.append("cita", "si");
   try { return await (await fetch(`${ENT.url}/functions/v1/seleccion`, { method: "POST", body: f, headers: { Authorization: `Bearer ${data.session?.access_token}` } })).json(); } catch { return { resultado: "sin_red" }; }
 }
 function panelMensaje(s) {
@@ -347,10 +352,10 @@ function panelMensaje(s) {
     nota.textContent = NO_ENVIO[x.resultado] || "No se pudo enviar. Intente de nuevo.";
     nota.hidden = false;
   };
-  return h("section", { class: "panel mensaje-clara" }, h("h2", {}, "Mensaje para la persona"), espera && s.conversacion_id && h("p", { class: "detalle" }, s.etapa === "requisitos" ? "Clara lo envía con un botón en lugar del enlace. Si falta el certificado de pensión, manda también la guía." : "Clara lo envía con el botón \"Responder\" en lugar del enlace."), area, h("div", { class: "fila" }, s.conversacion_id && btn("Enviar con Clara", enviar), btn("Copiar mensaje", () => copiar(area.value, "Mensaje copiado."), s.conversacion_id ? "sec" : "")), nota);
+  return h("section", { class: "panel mensaje-clara" }, h("h2", {}, "Mensaje para la persona"), espera && s.conversacion_id && h("p", { class: "detalle" }, s.etapa === "requisitos" ? "Clara lo envía con un botón en lugar del enlace. Si falta el certificado de pensión, manda también la guía." : "Clara lo envía con el botón \"Responder\" en lugar del enlace."), s.conversacion_id && citaViva(s) && h("p", { class: "detalle" }, `Clara agrega los botones "Sí puedo ir" y "No puedo ese día"${s.pasos.entrevista.modalidad === "presencial" ? ", y manda aparte el mapa para llegar" : ""}.`), area, h("div", { class: "fila" }, s.conversacion_id && btn("Enviar con Clara", enviar), btn("Copiar mensaje", () => copiar(area.value, "Mensaje copiado."), s.conversacion_id ? "sec" : "")), nota);
 }
 function svgOk() { const s = document.createElementNS("http://www.w3.org/2000/svg", "svg"), q = document.createElementNS("http://www.w3.org/2000/svg", "path"); s.setAttribute("viewBox", "0 0 24 24"); q.setAttribute("d", "m5 12.5 4.5 4.5L19 7.5"); s.append(q); return s; }
-const ACCION = { recibida: "Llegó la solicitud", respondio: "Respondió el cuestionario", archivo: "Certificado", envio_certificados: "Envió los certificados", consulta: "Consulta guardada", requisitos_completos: "Requisitos completos", pasa: "Pasó la etapa", no_aplica: "Etapa omitida", citar: "Cita guardada", requiere: "Enviada a aprobación del cliente", cerrar: "No continúa", reabrir: "Reabierta", volver: "Devuelta a la etapa anterior", mensaje: "Mensaje enviado por Clara" };
+const ACCION = { recibida: "Llegó la solicitud", respondio: "Respondió el cuestionario", archivo: "Certificado", envio_certificados: "Envió los certificados", consulta: "Consulta guardada", cita_si: "Confirmó que asiste", cita_no: "Avisó que no puede ese día", requisitos_completos: "Requisitos completos", pasa: "Pasó la etapa", no_aplica: "Etapa omitida", citar: "Cita guardada", requiere: "Enviada a aprobación del cliente", cerrar: "No continúa", reabrir: "Reabierta", volver: "Devuelta a la etapa anterior", mensaje: "Mensaje enviado por Clara" };
 const detalleEvento = (e) => e.accion === "archivo" ? `${ARCHIVOS.find((x) => x[0] === e.detalle.tipo)?.[1]}, ${{ bien: "se lee bien", repetir: "se pidió repetir" }[e.detalle.estado] || "recibido"}` : e.accion === "consulta" ? ({ policia: "Policía Nacional", adres: "EPS en la ADRES", procuraduria: "Procuraduría", contraloria: "Contraloría" })[e.detalle.entidad] : e.detalle?.motivo || NOMBRE_ETAPA[e.etapa];
 function vFicha(id) {
   const s = filas.find((x) => x.id === id), miga = h("p", { class: "miga" }, h("a", { href: "#aspirantes" }, "‹ Aspirantes"));
