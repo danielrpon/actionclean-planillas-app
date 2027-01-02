@@ -52,3 +52,31 @@
 .notas input:checked+span{background:var(--azul);border-color:var(--azul);color:#fff}
 .notas input:focus-visible+span{outline:3px solid var(--cian);outline-offset:2px}
 .guia .campo{margin:18px 0 12px}.guia textarea{width:100%}
+
+/* Por etapa */
+.franja{display:grid;grid-template-columns:repeat(9,minmax(0,1fr));margin:0 0 20px;background:var(--papel);border-radius:14px;box-shadow:0 1px 2px rgba(27,26,46,.06);overflow:hidden}
+.franja button{display:flex;flex-direction:column;align-items:flex-start;gap:2px;min-height:96px;padding:12px;border:0;border-right:1px solid var(--linea);background:none;color:inherit;font:inherit;font-size:13px;line-height:1.3;text-align:left;cursor:pointer;transition:background-color 150ms ease}
+.franja button:last-child{border-right:0}
+.franja b{font-size:22px;line-height:1.2;font-variant-numeric:tabular-nums}
+.franja small{margin-top:auto;color:var(--azul-osc);font-weight:700}
+.franja button[aria-pressed=true]{background:var(--azul);color:#fff}
+.franja button[aria-pressed=true] small{color:#fff}
+.franja button:focus-visible{outline:3px solid var(--cian);outline-offset:-3px}
+@media (hover:hover){.franja button[aria-pressed=false]:hover{background:#F3F5FA}}
+.barra h2{font-size:18px}
+.tabla .marcar{width:48px;padding:0}
+.marcar label{display:grid;place-items:center;min-width:48px;min-height:48px;cursor:pointer}
+.marcar input{width:20px;height:20px;min-height:0;margin:0;accent-color:var(--azul);vertical-align:middle}
+th.marcar{text-align:center}
+.barra-grupo{position:sticky;bottom:12px;display:flex;align-items:center;flex-wrap:wrap;gap:10px 16px;margin-top:14px;padding:12px 16px;background:var(--papel);border:1px solid var(--linea);border-radius:14px;box-shadow:0 6px 20px rgba(27,26,46,.14)}
+.barra-grupo[hidden]{display:none}
+.aviso-grupo{display:grid;gap:10px}.aviso-grupo ul{margin:0;padding-left:20px}.aviso-grupo small{display:block;color:var(--suave)}
+@media (max-width:1100px){.franja{display:flex;overflow-x:auto}.franja button{flex:0 0 132px}}
+@media (max-width:760px){
+.por-etapa,.por-etapa tbody{display:block}.por-etapa thead{display:none}
+.tabla.clic.por-etapa.por-etapa tbody tr{position:relative;display:block;padding:12px 4px}
+.tabla.clic.por-etapa.con-casilla tbody tr{padding-left:48px}
+.tabla.clic.por-etapa.por-etapa tbody tr td{display:block;width:auto;padding:3px 0;text-align:left}
+.tabla.clic.por-etapa.por-etapa tbody tr td.marcar{position:absolute;left:0;top:4px;width:48px;padding:0}
+.barra-grupo .perder{width:100%;margin-left:0;flex-wrap:nowrap}.barra-grupo .perder select{min-width:0;flex:1}.barra-grupo .perder .btn{flex:none}
+}
