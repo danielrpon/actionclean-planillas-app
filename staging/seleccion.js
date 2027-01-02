@@ -5,17 +5,17 @@
 
 const Seleccion = (() => {
 const DIA = 86400000;
-const ETAPAS = [["revision", "Mínimos"], ["cuestionario", "Cuestionario de situaciones"], ["requisitos", "Antecedentes y certificados"], ["preseleccion", "Preselección"], ["entrevista", "Entrevista"], ["cliente", "Aprobación del cliente"], ["examen", "Examen médico"], ["contrato", "Lista para contrato"]];
+const ETAPAS = [["revision", "Revisión básica"], ["cuestionario", "Cuestionario de situaciones"], ["requisitos", "Antecedentes y certificados"], ["preseleccion", "Decisión de citar"], ["entrevista", "Entrevista"], ["cliente", "Aprobación del cliente"], ["examen", "Examen médico"], ["contrato", "Lista para contrato"]];
 const NOMBRE_ETAPA = Object.fromEntries(ETAPAS);
 const MOTIVOS = ["No cumple los mínimos", "No completó la información", "No pasó el cuestionario", "No pasó la preselección", "No asistió", "No pasó la entrevista", "El cliente no aprobó", "No apta para el cargo", "La persona desistió", "Solicitud duplicada"];
 const META_MES = 16;      // personas al mes, decisión del 1-ene-2027
 const CUPOS = 10;         // por miércoles; el tope real lo pone sel_paso()
 const AREAS = [["seguridad", "Seguridad", 6], ["responsabilidad", "Responsabilidad", 6], ["trato", "Trato", 4], ["instrucciones", "Seguir instrucciones", 4]];
 const GUIA = {
-  seguridad: ["Cuéntame de una vez que viste un riesgo haciendo una tarea. ¿Qué hiciste?", "No vio el riesgo o siguió igual", "Lo evitó, sin avisar", "Paró, avisó y evitó que le pasara a otra persona"],
-  responsabilidad: ["Cuéntame de una vez que no pudiste cumplir con algo. ¿Qué hiciste?", "Culpó a otros o no avisó", "Avisó, pero tarde o sin solución", "Avisó a tiempo y propuso cómo resolverlo"],
-  trato: ["Cuéntame de una vez que alguien te habló mal en el trabajo o en otro lugar. ¿Cómo respondiste?", "Respondió con agresión o se fue", "Aguantó, sin resolver", "Mantuvo la calma y buscó solución o apoyo"],
-  instrucciones: ["Cuéntame de una vez que te explicaron algo nuevo y no lo entendiste. ¿Qué hiciste?", "Lo hizo a su manera, sin preguntar", "Preguntó cuando ya había empezado o se equivocó", "Preguntó antes de empezar y confirmó que había entendido"],
+  seguridad: ["Cuéntame de una ocasión en la que viste un riesgo haciendo una tarea. ¿Qué hiciste?", "No vio el riesgo o siguió igual", "Lo evitó, sin avisar", "Paró, avisó y evitó que le pasara a otra persona"],
+  responsabilidad: ["Cuéntame de una ocasión en la que no pudiste cumplir con algo. ¿Qué hiciste?", "Culpó a otros o no avisó", "Avisó, pero tarde o sin solución", "Avisó a tiempo y propuso cómo resolverlo"],
+  trato: ["Cuéntame de una ocasión en la que alguien te habló mal en el trabajo o en otro lugar. ¿Cómo respondiste?", "Respondió con agresión o se fue", "Aguantó, sin resolver", "Mantuvo la calma y buscó solución o apoyo"],
+  instrucciones: ["Cuéntame de una ocasión en la que te explicaron algo nuevo y no lo entendiste. ¿Qué hiciste?", "Lo hizo a su manera, sin preguntar", "Preguntó cuando ya había empezado o se equivocó", "Preguntó antes de empezar y confirmó que había entendido"],
 };
 const ENTIDADES = [["policia", "Policía Nacional", "https://antecedentes.policia.gov.co:7005/WebJudicial/"], ["procuraduria", "Procuraduría", "https://www.procuraduria.gov.co/Pages/Consulta-de-Antecedentes.aspx"], ["contraloria", "Contraloría", "https://www.contraloria.gov.co/web/guest/persona-natural"]];
 const ARCHIVOS = [["cedula_frente", "Documento, por delante"], ["cedula_reverso", "Documento, por detrás"], ["eps", "Certificado de EPS"], ["pension", "Certificado de pensión"], ["alimentos", "Manipulación de alimentos"], ["alturas", "Trabajo en alturas"]];
@@ -180,14 +180,14 @@ const TRABAJO = {
   requisitos(s, p) {
     const c = consultas(s);
     return [h("h3", {}, "Antecedentes"), !s.aut_consultas_en && h("p", { class: "nota rev" }, "La persona no ha autorizado las consultas. Puede hacerlo en el mismo enlace de los certificados."),
-      h("p", { class: "detalle" }, `Consulte con ${TXT.tipo_doc[s.tipo_doc]} ${s.documento}. Guarde solo el resultado, no el detalle. Un registro no descarta a nadie: se revisa en la preselección.`),
+      h("p", { class: "detalle" }, `Consulte con ${TXT.tipo_doc[s.tipo_doc]} ${s.documento}. Guarde solo el resultado, no el detalle. Un registro no descarta a nadie: se revisa antes de citar.`),
       h("ul", { class: "renglones" }, ENTIDADES.map(([k, t, u]) => h("li", {}, h("span", {}, h("a", { href: u, target: "_blank", rel: "noopener noreferrer" }, t), c[k] && h("small", {}, `Consultada el ${fDia(c[k].en)}`)),
         sel([["", "Sin consultar"], ["sin_registro", "Sin registro"], ["por_revisar", "Por revisar"]], c[k]?.estado, { "aria-label": `Resultado de ${t}`, disabled: !s.aut_consultas_en, onchange: (ev) => ev.target.value ? mover(s, "consulta", { entidad: k, estado: ev.target.value }, "Resultado guardado.", ev.target) : pintar() })))),
       h("h3", {}, "Certificados"),
       h("ul", { class: "renglones" }, ARCHIVOS.filter(([k]) => obligatorios(s).includes(k) || archivo(s, k)).map(([k, t]) => { const a = archivo(s, k), af = afiliar(s, k);
         return h("li", {}, h("span", {}, t, h("small", {}, af ? `Nunca ha tenido. Quiere afiliarse a ${af}` : !a ? "No ha llegado" : { por_revisar: "Por revisar", bien: "Se lee bien", repetir: "Se pidió repetir" }[a.estado])),
           a && h("span", { class: "fila" }, btn("Ver", verArchivo("documentos-aspirantes", a.ruta), "sec"), a.estado !== "bien" && btn("Se lee bien", (ev) => mover(s, "archivo", { tipo: k, estado: "bien" }, "Certificado revisado.", ev.currentTarget), "sec"), a.estado === "por_revisar" && btn("No se lee", (ev) => mover(s, "archivo", { tipo: k, estado: "repetir" }, "Falta pedirle que lo repita.", ev.currentTarget), "sec"))); })),
-      h("p", { class: "detalle" }, "Cuando todo esté completo pasa sola a preselección."), h("div", { class: "fila" }, cierre(s))];
+      h("p", { class: "detalle" }, "Cuando todo esté completo pasa sola a la decisión de citar."), h("div", { class: "fila" }, cierre(s))];
   },
   preseleccion(s) {
     const q = s.pasos.cuestionario || {}, alerta = ENTIDADES.filter(([k]) => consultas(s)[k]?.estado === "por_revisar").map((x) => x[1]), z = h("input", { type: "text", maxlength: 300 });
