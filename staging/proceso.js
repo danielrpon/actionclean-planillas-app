@@ -117,6 +117,16 @@
       h("li", {}, h("b", {}, "¿Ya sabes cuál es? "), "Entra a su página, busca \"Certificados\" y descarga el de afiliación.")),
       paginas([["Colpensiones", "https://www.colpensiones.gov.co"], ["Protección", "https://www.proteccion.com"], ["Porvenir", "https://www.porvenir.com.co/certificados-y-extractos"], ["Colfondos", "https://www.colfondos.com.co"], ["Skandia", "https://www.skandia.co"]])],
   };
+  // Para quien nunca ha estado afiliado. En orden alfabético y sin recomendar: la elección es libre.
+  // EPS autorizadas en Medellín para el régimen contributivo (Ministerio de Salud, 27-feb-2026). Revisar cada año.
+  const NO_SE = "No sabe cuál elegir";
+  const AFILIAR = { eps: ["EPS SURA", "Nueva EPS", "Salud Total", "Savia Salud"], pension: ["Colfondos", "Colpensiones", "Porvenir", "Protección", "Skandia"] };
+  // La guía se puede leer siempre, también cuando ya se enviaron los certificados o el enlace venció.
+  function soloGuia(nota) {
+    $("g-nota").textContent = nota || "Son dos: el de tu EPS y el de tu fondo de pensión. Sacarlos es gratis.";
+    $("g-campos").replaceChildren(...[["eps", "Certificado de EPS"], ["pension", "Certificado del fondo de pensión"]].map(([k, t]) => h("section", { class: "doc" }, h("h2", {}, t), h("div", { class: "guia" }, GUIA[k]()))));
+    mostrar("p-guia");
+  }
   // Las fotos del celular pesan mucho: se reducen antes de subirlas. Los PDF van tal cual.
   async function reducir(a) {
     if (!/^image\//.test(a.type) || a.size < 1200000) return a;
@@ -131,6 +141,13 @@
     const nunca = { eps: !!r.afiliar_eps, pension: !!r.afiliar_pension }, cajas = {};
     const docs = DOCS.filter(([k]) => !(k === "cedula_reverso" && x.tipo_doc === "PA"));
     const casilla = (k, t) => h("div", { class: "opciones" }, h("label", { class: "opcion" }, h("input", { type: "checkbox", id: "k-" + k, checked: r[k], onchange: (e) => { r[k] = e.target.checked; error(""); } }), h("span", {}, t)));
+    function elegir(k) {
+      const c = "afiliar_" + k, eps = k === "eps", v = r[c], fija = AFILIAR[k].includes(v) || v === NO_SE;
+      const cual = h("label", { class: "campo", hidden: !v || fija }, eps ? "¿Cuál EPS?" : "¿Cuál fondo?", h("input", { type: "text", maxlength: 80, value: fija ? "" : v, oninput: (ev) => { r[c] = ev.target.value; error(""); } }));
+      const ayuda = h("p", { hidden: v !== NO_SE }, "No hay problema. Recursos Humanos te explica las opciones y tú eliges.");
+      return h("div", {}, h("label", { class: "campo" }, eps ? "¿A qué EPS te quieres afiliar?" : "¿A qué fondo te quieres afiliar?", h("select", { onchange: (ev) => { const x = ev.target.value; r[c] = x === "otra" ? "" : x; cual.hidden = x !== "otra"; cual.querySelector("input").value = ""; ayuda.hidden = x !== NO_SE; error(""); if (x === "otra") cual.querySelector("input").focus(); } },
+        h("option", { value: "" }, "Elige"), AFILIAR[k].map((x) => h("option", { value: x, selected: x === v }, x)), h("option", { value: "otra", selected: !!v && !fija }, eps ? "Otra" : "Otro"), h("option", { value: NO_SE, selected: v === NO_SE }, "No sé cuál elegir"))), cual, ayuda);
+    }
     function caja([k, titulo, ayuda], aviso, subiendo) {
       const e = est[k], lista = e === "bien" || e === "por_revisar", afilia = nunca[k] !== undefined;
       const el = h("section", { class: "doc" }, h("h2", {}, titulo),
@@ -139,7 +156,7 @@
         aviso && h("p", { class: "mal", role: "alert" }, aviso),
         e !== "bien" && !nunca[k] && h("label", { class: "subir", "aria-disabled": subiendo ? "true" : null }, h("input", { type: "file", accept: "image/jpeg,image/png,application/pdf", disabled: subiendo, "aria-label": titulo, onchange: (ev) => subir(k, ev.target.files[0]) }), subiendo ? "Subiendo…" : lista ? "Cambiar archivo" : "Tomar foto o elegir archivo"),
         afilia && !lista && h("label", { class: "opcion" }, h("input", { type: "checkbox", checked: nunca[k], onchange: (ev) => { nunca[k] = ev.target.checked; if (!nunca[k]) r["afiliar_" + k] = ""; error(""); poner(k); } }), h("span", {}, k === "eps" ? "Nunca he tenido EPS" : "Nunca he tenido fondo de pensión")),
-        afilia && !lista && nunca[k] && h("label", { class: "campo" }, k === "eps" ? "¿A qué EPS te quieres afiliar?" : "¿A qué fondo te quieres afiliar?", h("input", { type: "text", maxlength: 80, value: r["afiliar_" + k], oninput: (ev) => { r["afiliar_" + k] = ev.target.value; error(""); } })));
+        afilia && !lista && nunca[k] && elegir(k));
       el.dataset.doc = k; return el;
     }
     const poner = (k, aviso, subiendo) => { const n = caja(docs.find((d) => d[0] === k), aviso, subiendo); cajas[k].replaceWith(n); cajas[k] = n; };
@@ -167,7 +184,7 @@
       if (subidas) return error("Espera a que termine de subir el archivo.");
       if (!r.autoriza) { error("Marca la autorización de documentos."); return $("k-autoriza").focus(); }
       const falta = docs.slice(0, x.tipo_doc === "PA" ? 3 : 4).find(([k]) => !["bien", "por_revisar"].includes(est[k]) && !(nunca[k] && r["afiliar_" + k].trim()));
-      if (falta) { poner(falta[0], nunca[falta[0]] ? "Escribe a cuál te quieres afiliar." : "Falta este archivo."); cajas[falta[0]].scrollIntoView({ block: "center" }); return error("Falta un documento. Si no lo tienes ahora, puedes volver después con este enlace."); }
+      if (falta) { poner(falta[0], nunca[falta[0]] ? "Elige a cuál te quieres afiliar." : "Falta este archivo."); cajas[falta[0]].scrollIntoView({ block: "center" }); return error("Falta un documento. Si no lo tienes ahora, puedes volver después con este enlace."); }
       if (!r.expedicion) { error("Escribe la fecha de expedición del documento."); return $("k-exp").focus(); }
       if (x.falta_consultas && !r.consultas) { error("Falta la autorización para consultar antecedentes."); return $("k-consultas").focus(); }
       ocupado = true; $("f-seguir").disabled = true;
@@ -184,9 +201,13 @@
   }
 
   async function abrir() {
+    if (token === "guia") return soloGuia();
     espera("Abriendo…");
     if (!/^[0-9a-f]{48}$/.test(token)) return fallo({ resultado: "enlace_vencido" });
     const x = await pedir("tarea");
+    const yaEsta = (k) => x.afiliar?.[k] || ["bien", "por_revisar"].includes(x.archivos?.[k]);
+    if (modo === "guia" && (x.resultado === "tarea_lista" || (x.tarea === "requisitos" && yaEsta("eps") && yaEsta("pension")))) return soloGuia("Ya recibimos lo de tu EPS y tu fondo de pensión. Si Recursos Humanos te pide un certificado, aquí ves cómo sacarlo.");
+    if (modo === "guia" && x.resultado === "enlace_vencido") return soloGuia("Este enlace ya no sirve para subir archivos. Escríbele \"Quiero trabajar\" a Clara y te manda otro.");
     if (x.resultado !== "ok") return fallo(x, abrir);
     if (x.tarea === "cuestionario") cuestionario(); else certificados(x);
   }

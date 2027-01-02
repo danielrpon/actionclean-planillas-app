@@ -243,7 +243,7 @@ const TRABAJO = {
         sel([["", "Sin consultar"], ["sin_registro", "Sin registro"], ["por_revisar", "Por revisar"]], c[k]?.estado, { "aria-label": `Resultado de ${t}`, disabled: !s.aut_consultas_en, onchange: (ev) => ev.target.value ? mover(s, "consulta", { entidad: k, estado: ev.target.value }, "Resultado guardado.", ev.target) : pintar() })))),
       h("h3", {}, "Certificados"),
       h("ul", { class: "renglones" }, ARCHIVOS.filter(([k]) => obligatorios(s).includes(k) || archivo(s, k)).map(([k, t]) => { const a = archivo(s, k), af = afiliar(s, k);
-        return h("li", {}, h("span", {}, t, h("small", {}, af ? `Nunca ha tenido. Quiere afiliarse a ${af}` : !a ? "No ha llegado" : { por_revisar: "Por revisar", bien: "Se lee bien", repetir: "Se pidió repetir" }[a.estado])),
+        return h("li", {}, h("span", {}, t, h("small", {}, af ? (af === "No sabe cuál elegir" ? "Nunca ha tenido. Necesita que le expliquen las opciones" : `Nunca ha tenido. Quiere afiliarse a ${af}`) : !a ? "No ha llegado" : { por_revisar: "Por revisar", bien: "Se lee bien", repetir: "Se pidió repetir" }[a.estado])),
           a && h("span", { class: "fila" }, btn("Ver", verArchivo("documentos-aspirantes", a.ruta), "sec"), a.estado !== "bien" && btn("Se lee bien", (ev) => mover(s, "archivo", { tipo: k, estado: "bien" }, "Certificado revisado.", ev.currentTarget), "sec"), a.estado === "por_revisar" && btn("No se lee", (ev) => mover(s, "archivo", { tipo: k, estado: "repetir" }, "Falta pedirle que lo repita.", ev.currentTarget), "sec"))); })),
       h("p", { class: "detalle" }, "Cuando todo esté completo pasa sola a la decisión de citar."), h("div", { class: "fila" }, cierre(s))];
   },
