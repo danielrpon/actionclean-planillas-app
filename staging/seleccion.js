@@ -36,7 +36,7 @@ const TXT = {
 const ERRORES = { sin_permiso: "Su cuenta no tiene permiso para esto.", etapa_cambio: "Esta solicitud ya cambió de etapa. Se actualizó la pantalla.", fecha_invalida: "Elija una fecha desde mañana.", dia_invalido: "Las entrevistas son los miércoles. Si es festivo, el jueves.", sin_cupo: "Ese día ya tiene 10 personas. Elija otro miércoles.", modalidad_requerida: "Elija si es presencial o virtual.", lugar_requerido: "Escriba el lugar o el enlace.", sin_cita: "Primero guarde la cita.", dotacion_antes: "La dotación se entrega después de pasar la entrevista.", dotacion_vacia: "Elija al menos una prenda.", dotacion_invalida: "Revise las prendas, tallas y cantidades.", dotacion_recibida: "Esta entrega ya está confirmada.", proveedor_requerido: "Escriba el nombre del proveedor.", direccion_requerida: "Escriba la dirección.", notas_requeridas: "Falta calificar una de las cuatro preguntas.", razon_requerida: "Escriba la razón para continuar.", sin_respuestas: "La persona no ha respondido el cuestionario.", sin_autorizacion_consultas: "La persona no ha autorizado las consultas. Puede hacerlo en el enlace de certificados.", certificados_incompletos: "Falta un certificado que se lea bien. Devuelva la etapa para pedirlo.", cliente_requerido: "Escriba el nombre del cliente.", sin_autorizacion_cliente: "La persona no autorizó compartir sus datos con el cliente. Pídale la autorización antes.", restriccion_sin_revisar: "SST debe revisar las restricciones antes de continuar.", examen_invalido: "Elija el concepto del examen.", motivo_requerido: "Elija el motivo." };
 const cargos = (s) => s.cargo.split(",").map((c) => TXT.cargo[c]).join(", ");
 const errorTexto = (e) => { const m = (e && e.message) || ""; for (const [k, v] of Object.entries(ERRORES)) if (m.includes(k)) return v; return "No se pudo guardar. Intente de nuevo."; };
-const ui = { filtro: "hacer", etapa: "", sig: "", buscar: "", marcadas: new Set(), aviso: null, cambiar: "", orden: [], verEtapa: "", pestana: "proceso" };
+const ui = { filtro: "hacer", etapa: "", sig: "", buscar: "", marcadas: new Set(), aviso: null, aMano: [], cambiar: "", orden: [], verEtapa: "", pestana: "proceso" };
 recuperarFiltros("seleccion", ui);
 let filas = [], falla = false, enlaceNuevo = null, cupos = {};
 const enlaceTarea = {};    // solo en memoria: el token en claro no se guarda
@@ -77,6 +77,7 @@ const faltaEps = (s) => !epsDe(s) && !afiliar(s, "eps") && archivo(s, "eps")?.es
 // La EPS solo se le pide a quien no aparece en la ADRES.
 const obligatorios = (s) => ["cedula_frente", ...(s.tipo_doc === "PA" ? [] : ["cedula_reverso"]), ...(pideEps(s) ? ["eps"] : []), "pension"];
 const faltanArchivos = (s) => obligatorios(s).filter((k) => !afiliar(s, k) && (!archivo(s, k) || archivo(s, k).estado === "repetir"));
+const completa = (s) => !!s.aut_consultas_en && !faltaEps(s) && ENTIDADES.every(([k]) => consultas(s)[k]) && !faltanArchivos(s).length && !s._arch.some((a) => a.estado === "por_revisar");
 /* Qué sigue, quién responde y hasta cuándo. */
 function siguiente(s) {
   if (s.estado === "cerrada" && s._dot && s._dot.estado !== "devuelta") return { lista: "hacer", e: "amarillo", t: "Recuperar la dotación", quien: YO };
@@ -131,7 +132,7 @@ function porAccion(s) {
 const general = () => Object.assign(ui, { buscar: "", aviso: null, filtro: "hacer", etapa: "", sig: "", marcadas: new Set() });
 const soloAccion = (n) => ui.sig && h("p", { class: "solo" }, h("span", {}, "Solo ", h("b", {}, ui.sig.charAt(0).toLowerCase() + ui.sig.slice(1)), `: ${n}`), h("button", { type: "button", class: "enlace chico", onclick: () => { ui.sig = ""; pintar(); } }, ui.etapa ? "Ver toda la etapa" : "Ver todos"));
 // Las personas de la lista que está puesta, en el orden en que se ven.
-const enBase = () => { const q = norm(ui.buscar); return filas.filter((s) => (!ui.etapa || (s.etapa === ui.etapa && s.estado === "en_proceso")) && (!q || norm([nombre(s), s.codigo, s.documento, s.celular, s.municipio].join(" ")).includes(q))); };
+const enBase = () => { const es = buscaEn(ui.buscar); return filas.filter((s) => (!ui.etapa || (s.etapa === ui.etapa && s.estado === "en_proceso")) && es([nombre(s), s.codigo, s.documento, s.celular, s.municipio].join(" "))); };
 const enLista = () => enBase().filter((s) => conAccion(s) && (ui.etapa || s._sig.lista === ui.filtro)).sort(porUrgencia);
 function vista(r) {
   if (falla) return [falloCarga("los aspirantes", async () => { await cargar(); pintar(); })];
@@ -144,7 +145,7 @@ const porUrgencia = (a, b) => ORDEN_U[a._sig.e] - ORDEN_U[b._sig.e] || a.etapa_d
 const GRUPO = { hacer: "Por hacer", espera: "En espera", incompleta: "Sin completar", contrato: "Listas para contrato", cerrada: "No continuaron" };
 function vLista() {
   if (ui.sig && !filas.some(conAccion)) ui.sig = "";   // ya no queda nadie con esa acción
-  const q = norm(ui.buscar), base = enBase();
+  const q = ui.buscar.trim(), base = enBase();
   const grupos = Object.entries(GRUPO).map(([k, t]) => [k, t, base.filter((s) => s._sig.lista === k)]);
   const ver = enLista();
   if (!ui.etapa) ui.orden = ver.map((s) => s.id);
@@ -187,9 +188,24 @@ const COL = {
   dotacion: ["Dotación", (s) => s._dot ? chip(...DOT[s._dot.estado]) : chip("amarillo", "Sin entregar")],
   cita: ["Cita", (s) => s.pasos[s.etapa]?.cuando ? [fHora(s.pasos[s.etapa].cuando), h("small", {}, `${s.pasos[s.etapa].proveedor || (s.pasos[s.etapa].modalidad === "virtual" ? "Virtual" : "Presencial")}, ${respuesta(s) ? (respuesta(s).va ? "confirmó" : "no puede ese día") : "sin confirmar"}`)] : "Sin citar"], cliente: ["Cliente", (s) => s.pasos.cliente?.cliente || "Sin definir"], celular: ["Celular", (s) => s.celular],
 };
-const conClara = { t: "Enviar enlace con Clara", sirve: (s) => !!s.conversacion_id && esperaEnlace(s), hacer: async (s) => { const { data, error } = await sb.rpc("sel_crear_acceso", { p_id: s.id }); if (error) return errorTexto(error); enlaceTarea[s.id + s.etapa] = new URL("proceso.html", location.href.split("#")[0]).href + "#" + data; const x = await mandar(s, textoClara(s)); return x.resultado === "ok" ? null : NO_ENVIO[x.resultado] || "No se pudo enviar. Intente de nuevo."; }, listo: (n) => n === 1 ? "Clara envió el mensaje a 1 persona." : `Clara envió el mensaje a ${n} personas.` };
+// Clara no puede escribirle y el mensaje no salió: lo envía la persona desde su WhatsApp. Sin conexión no aplica, porque pudo haber salido.
+const A_MANO = { fuera_de_ventana: "Pasaron más de 24 horas desde su último mensaje", cerrada: "Clara aún no está habilitada para escribirle", sin_chat: "No ha hablado con Clara" };
+const falloEnvio = (s, x) => x.resultado === "ok" ? null : A_MANO[x.resultado] ? { aMano: A_MANO[x.resultado], t: NO_ENVIO[x.resultado] } : NO_ENVIO[x.resultado] || "No se pudo enviar. Intente de nuevo.";
+// El mensaje se arma al tocar el botón, con el último enlace de esa persona.
+function abrirManual(m, ev) {
+  const s = filas.find((x) => x.id === m.id), t = s && s.etapa === m.etapa && textoClara({ ...s, conversacion_id: null }); if (!t) return toast("Esta solicitud ya cambió. Ábrala para ver qué sigue.", "error");
+  window.open(`https://wa.me/57${s.celular}?text=${encodeURIComponent(t)}`, "_blank", "noopener,noreferrer");
+  m.abierto = true; ev.currentTarget.textContent = "Abrir otra vez"; ev.currentTarget.closest("li").querySelector(".abierto").hidden = false;
+}
+function panelManual() {
+  const L = ui.aMano.filter((m) => m.etapa === ui.etapa && filas.some((s) => s.id === m.id && s.etapa === m.etapa && s.estado === "en_proceso")); if (!L.length) return null;
+  return h("section", { class: "panel a-mano" }, h("div", { class: "paso-cab" }, h("h2", {}, L.length === 1 ? "A 1 persona le debe escribir usted" : `A ${L.length} personas les debe escribir usted`), btn("Cerrar lista", () => { ui.aMano = ui.aMano.filter((m) => m.etapa !== ui.etapa); pintar(); }, "sec")),
+    h("p", { class: "detalle" }, "Clara no pudo enviarles el mensaje. Queda listo para enviarlo desde su WhatsApp."),
+    h("ul", { class: "renglones" }, L.map((m) => h("li", {}, h("span", {}, m.nombre, h("small", {}, m.por)), h("span", { class: "fila" }, h("small", { class: "abierto", hidden: !m.abierto, role: "status" }, "WhatsApp abierto: no confirma que se envió"), btn(m.abierto ? "Abrir otra vez" : "Abrir WhatsApp con el mensaje", (ev) => abrirManual(m, ev), "sec"))))));
+}
+const conClara = { t: "Enviar enlace con Clara", sirve: (s) => !!s.conversacion_id && esperaEnlace(s), hacer: async (s) => { const { data, error } = await sb.rpc("sel_crear_acceso", { p_id: s.id }); if (error) return errorTexto(error); enlaceTarea[s.id + s.etapa] = new URL("proceso.html", location.href.split("#")[0]).href + "#" + data; return falloEnvio(s, await mandar(s, textoClara(s))); }, listo: (n) => n === 1 ? "Clara envió el mensaje a 1 persona." : `Clara envió el mensaje a ${n} personas.` };
 const pasar = (t, sirve, listo, sigue) => ({ t, sirve, listo, sigue, cerrar: true, hacer: async (s) => { const { error } = await sb.rpc("sel_paso", { p_id: s.id, p_etapa: s.etapa, p_accion: "pasa", p_datos: {} }); return error ? errorTexto(error) : null; } });
-const citacion = { t: "Enviar citación con Clara", sirve: (s) => !!s.conversacion_id && citaViva(s) && !respuesta(s), hacer: async (s) => { const x = await mandar(s, textoClara(s)); return x.resultado === "ok" ? null : NO_ENVIO[x.resultado] || "No se pudo enviar. Intente de nuevo."; }, listo: conClara.listo };
+const citacion = { t: "Enviar citación con Clara", sirve: (s) => !!s.conversacion_id && citaViva(s) && !respuesta(s), hacer: async (s) => falloEnvio(s, await mandar(s, textoClara(s))), listo: conClara.listo };
 /* Solo se hace en grupo lo que no pide un dato distinto por persona. Lo que trae avisos se revisa en la ficha. */
 const EN_ETAPA = {
   revision: { ayuda: "Marque a quienes cumplen edad, zona y horarios. Quienes tienen avisos se revisan en su ficha.", cols: ["vive", "horarios", "avisos"], grupo: pasar("Cumplen los mínimos", (s) => !s.avisos.length, (n) => n === 1 ? "1 persona pasó al cuestionario. Falta enviarle el enlace." : `${n} personas pasaron al cuestionario. Falta enviarles el enlace.`, "cuestionario") },
@@ -218,13 +234,13 @@ function porEtapa(ver, buscar, q) {
     : h("div", { class: "vacio" }, h("b", {}, q ? "Sin resultados" : "Nadie en esta etapa"), q ? "Pruebe con otra palabra." : "Cuando alguien llegue a esta etapa, aparece aquí.");
   contar(); const a = ui.aviso;
   return [h("div", { class: "barra" }, h("div", {}, h("h2", {}, NOMBRE_ETAPA[ui.etapa]), h("p", { class: "detalle" }, E.ayuda)), h("div", { class: "barra-der" }, buscar)), soloAccion(ver.length),
-    a && h("section", { class: "panel aviso-grupo", role: "status" }, a.bien && h("p", {}, a.bien), a.mal.length > 0 && [h("p", {}, h("b", {}, a.mal.length === 1 ? "1 no se pudo:" : `${a.mal.length} no se pudieron:`)), h("ul", {}, [...new Set(a.mal.map((m) => m[1]))].map((x) => h("li", {}, x, h("small", {}, a.mal.filter((m) => m[1] === x).map((m) => m[0]).join(", ")))))], a.sigue && a.ids.length > 0 && h("div", {}, btn(`Ir a ${NOMBRE_ETAPA[a.sigue].toLowerCase()}`, () => irEtapa(a.sigue, a.ids)))),
+    panelManual(), a && (a.bien || a.mal.length > 0) && h("section", { class: "panel aviso-grupo", role: "status" }, a.bien && h("p", {}, a.bien), a.mal.length > 0 && [h("p", {}, h("b", {}, a.mal.length === 1 ? "1 no se pudo:" : `${a.mal.length} no se pudieron:`)), h("ul", {}, [...new Set(a.mal.map((m) => m[1]))].map((x) => h("li", {}, x, h("small", {}, a.mal.filter((m) => m[1] === x).map((m) => m[0]).join(", ")))))], a.sigue && a.ids.length > 0 && h("div", {}, btn(`Ir a ${NOMBRE_ETAPA[a.sigue].toLowerCase()}`, () => irEtapa(a.sigue, a.ids)))),
     h("div", { class: "tabla-envoltura" }, tabla), barra];
 }
 async function enGrupo(g, ev) {
-  const b = ev.currentTarget, t = b.textContent, cola = filas.filter((s) => ui.marcadas.has(s.id)), total = cola.length, ids = [], mal = []; if (!total) return;
+  const b = ev.currentTarget, t = b.textContent, cola = filas.filter((s) => ui.marcadas.has(s.id)), total = cola.length, ids = [], mal = []; let hechas = 0; if (!total) return;
   b.closest(".barra-grupo").querySelectorAll("button,select").forEach((x) => { x.disabled = true; }); document.querySelectorAll(".marcar input").forEach((x) => { x.disabled = true; });
-  const uno = async () => { for (let s; (s = cola.shift());) { let x; try { x = await g.hacer(s); } catch { x = "No hay conexión. Intente de nuevo."; } if (x) mal.push([nombre(s), x]); else ids.push(s.id); b.textContent = `${ids.length + mal.length} de ${total}…`; } };
+  const uno = async () => { for (let s; (s = cola.shift());) { let x; try { x = await g.hacer(s); } catch { x = "No hay conexión. Intente de nuevo."; } if (x?.aMano) { ui.aMano = ui.aMano.filter((m) => m.id !== s.id); ui.aMano.push({ id: s.id, etapa: s.etapa, nombre: nombre(s), por: `${s.codigo} · ${x.aMano}` }); hechas++; } else if (x) mal.push([nombre(s), x]); else ids.push(s.id); b.textContent = `${ids.length + mal.length + hechas} de ${total}…`; } };
   await Promise.all([uno(), uno(), uno(), uno()]); b.textContent = t;
   ui.marcadas = new Set(); ui.aviso = { bien: ids.length ? g.listo(ids.length) : "", mal, sigue: g.sigue, ids }; await cargar(); pintar();
 }
@@ -260,6 +276,8 @@ function reponer(id, zona) {
 function olvidarBorrador(id, queda) { const m = borradores[id]; if (!m) return; for (const k of [...m.keys()]) if (!queda?.test(k)) m.delete(k); if (!m.size) delete borradores[id]; }
 addEventListener("beforeunload", (ev) => { if (Object.keys(borradores).length) ev.preventDefault(); });
 
+// Al guardar lo último de Antecedentes la base avanza sola: se dice, para que nadie busque a la persona donde ya no está.
+function avisarAvance(s) { const x = s.etapa === "requisitos" && filas.find((f) => f.id === s.id); if (x && x.etapa === "preseleccion") toast(`Todo completo: pasó a ${NOMBRE_ETAPA[x.etapa].toLowerCase()}.`); }
 const QUEDA = { citar: /\|n-|Qué dijo la persona|^Dotación/, archivo: /./, consulta: /./, cerrar: null, reabrir: null };   // qué borrador sigue vivo después de cada paso
 async function mover(s, accion, datos, ok, b, deshacer) {
   if (b) b.disabled = true;
@@ -267,6 +285,7 @@ async function mover(s, accion, datos, ok, b, deshacer) {
   if (error) { if (b) b.disabled = false; toast(errorTexto(error), "error"); if (!/etapa_cambio/.test(error.message)) return false; }
   else { olvidarBorrador(s.id, accion in QUEDA ? QUEDA[accion] : /^Dotación/); if (!deshacer) toast(ok); }
   await cargar(); pintar();
+  if (!error) avisarAvance(s);
   // «Deshacer» usa el mismo camino de los botones de la ficha: queda registrado como devolución.
   if (!error && deshacer) { const despues = filas.find((x) => x.id === s.id); toast(ok, "", despues && { t: "Deshacer", run: () => mover(despues, deshacer, {}, "Listo, quedó como estaba.") }); }
   return !error;
@@ -307,10 +326,10 @@ const TRABAJO = {
     const E = epsDe(s), clave = (k) => s.id + k, cambiando = (k) => ui.cambiar === clave(k);
     const cambiar = (k) => h("button", { type: "button", class: "enlace chico", onclick: () => { ui.cambiar = clave(k); pintar(); } }, "Cambiar");
     const pol = (estado) => (ev) => { ui.cambiar = ""; mover(s, "consulta", { entidad: "policia", estado }, "Resultado guardado.", ev.currentTarget); };
-    const guardarEps = async (v, b, ok) => { b.disabled = true; ui.cambiar = ""; const { error } = await sb.rpc("sel_guardar_eps", { p_id: s.id, p_eps: v }); toast(error ? errorTexto(error) : ok, error ? "error" : undefined); await cargar(); pintar(); };
+    const guardarEps = async (v, b, ok) => { b.disabled = true; ui.cambiar = ""; const { error } = await sb.rpc("sel_guardar_eps", { p_id: s.id, p_eps: v }); toast(error ? errorTexto(error) : ok, error ? "error" : undefined); await cargar(); pintar(); if (!error) avisarAvance(s); };
     const otra = h("input", { type: "text", maxlength: 80, placeholder: "Nombre de la EPS", "aria-label": "Nombre de la EPS", hidden: true });
     const cual = sel([["", "Elija la EPS"], ...EPS.map((x) => [x, x]), ["otra", "Otra"]], "", { "aria-label": "EPS que muestra la ADRES", disabled: !s.aut_consultas_en, onchange: () => { otra.hidden = cual.value !== "otra"; if (!otra.hidden) otra.focus(); } });
-    const preguntar = async (ev) => { const b = ev.currentTarget; b.disabled = true; const x = await conClara.hacer(s); toast(x || "Clara le preguntó por su EPS.", x ? "error" : undefined); pintar(); };
+    const preguntar = async (ev) => { const b = ev.currentTarget; b.disabled = true; const r = await conClara.hacer(s), x = r?.t || r; toast(x || "Clara le preguntó por su EPS.", x ? "error" : undefined); pintar(); };
     return [h("h3", {}, "Consultas"), !s.aut_consultas_en && h("p", { class: "nota rev" }, "La persona no ha autorizado las consultas. Puede hacerlo en el mismo enlace de los certificados."),
       h("p", { class: "detalle" }, `Abra cada página, consulte con ${TXT.tipo_doc[s.tipo_doc]} ${s.documento} y toque el resultado.`),
       h("ul", { class: "renglones consultas" }, ENTIDADES.map(([k, t, u]) => h("li", {}, h("span", {}, h("a", { href: u, target: "_blank", rel: "noopener noreferrer" }, t), h("small", {}, c[k] ? `Consultada el ${fDia(c[k].en)}` : "Antecedentes judiciales")),
@@ -325,7 +344,7 @@ const TRABAJO = {
       h("ul", { class: "renglones" }, ARCHIVOS.filter(([k]) => obligatorios(s).includes(k) || archivo(s, k) || afiliar(s, k)).map(([k, t]) => { const a = archivo(s, k), af = afiliar(s, k);
         return h("li", {}, h("span", {}, t, h("small", {}, af ? (af === "No sabe cuál elegir" ? "Nunca ha tenido. Necesita que le expliquen las opciones" : `Nunca ha tenido. Quiere afiliarse a ${af}`) : !a ? "No ha llegado" : { por_revisar: "Por revisar", bien: "Se lee bien", repetir: "Se pidió repetir" }[a.estado])),
           a && h("span", { class: "fila" }, btn("Ver", verArchivo("documentos-aspirantes", a.ruta), "sec"), a.estado !== "bien" && btn("Se lee bien", (ev) => mover(s, "archivo", { tipo: k, estado: "bien" }, "Certificado revisado.", ev.currentTarget), "sec"), a.estado === "por_revisar" && btn("No se lee", (ev) => mover(s, "archivo", { tipo: k, estado: "repetir" }, "Falta pedirle que lo repita.", ev.currentTarget), "sec"))); })),
-      h("p", { class: "detalle" }, "Cuando todo esté completo pasa sola a la decisión de citar."), h("div", { class: "fila" }, cierre(s))];
+      h("p", { class: "detalle" }, completa(s) ? "Todo está completo: esta solicitud se devolvió a mano. Para que avance otra vez, toque \"Cambiar\" en Policía Nacional y guarde el resultado." : "Cuando todo esté completo pasa sola a la decisión de citar."), h("div", { class: "fila" }, cierre(s))];
   },
   preseleccion(s) {
     const q = s.pasos.cuestionario || {}, alerta = ENTIDADES.filter(([k]) => consultas(s)[k]?.estado === "por_revisar").map((x) => x[1]), z = h("input", { type: "text", maxlength: 300 });
@@ -336,7 +355,11 @@ const TRABAJO = {
   },
   entrevista(s, p) {
     const notas = {}, nota = h("textarea", { maxlength: 1000, rows: 3 });
-    return [...cita(s, p), p.cuando && h("details", { class: "guia", open: new Date(p.cuando) <= new Date() }, h("summary", {}, "Guía de entrevista"),
+    // Si la etapa se devolvió, lo ya calificado sigue a la mano, pero no cuenta hasta que alguien decida usarlo.
+    const antes = p.notas && h("div", { class: "nota notas-antes" }, h("p", {}, h("b", {}, "Notas guardadas antes. "), AREAS.map(([k, t]) => `${t}: ${p.notas[k]} de 5`).join(" · "), p.nota && h("small", {}, p.nota)),
+      btn("Usar estas notas", (ev) => { const d = ev.currentTarget.closest("details"), pone = (x) => { for (const t of ["input", "change"]) x.dispatchEvent(new Event(t, { bubbles: true })); };
+        for (const [k] of AREAS) { const r = d.querySelector(`input[name="n-${k}"][value="${p.notas[k]}"]`); if (r) { r.checked = true; pone(r); } } if (p.nota) { nota.value = p.nota; pone(nota); } toast("Notas copiadas. Revíselas antes de guardar."); }, "sec"));
+    return [...cita(s, p), p.cuando && h("details", { class: "guia", open: new Date(p.cuando) <= new Date() }, h("summary", {}, "Guía de entrevista"), antes,
       h("p", { class: "detalle" }, "Las mismas cuatro preguntas para todos. No pregunte por hijos, embarazo, pareja, edad, peso, salud, religión, política ni deudas."),
       AREAS.map(([k, t]) => h("fieldset", { class: "pregunta" }, h("legend", {}, t), h("p", {}, GUIA[k][0]), h("div", { class: "notas" }, [1, 2, 3, 4, 5].map((n) => h("label", {}, h("input", { type: "radio", name: "n-" + k, value: n, onchange: () => { notas[k] = n; } }), h("span", {}, n)))), h("p", { class: "detalle" }, `1: ${GUIA[k][1]}. 3: ${GUIA[k][2]}. 5: ${GUIA[k][3]}.`))),
       campo("Qué dijo la persona", nota, "Una frase por pregunta. Si cuenta algo de su salud o su familia, no lo anote.")),
@@ -493,6 +516,14 @@ function ubicar(s) {
   ui.orden = enLista().map((x) => x.id); if (ui.orden.includes(s.id)) return;   // al recargar se respeta el filtro que estaba puesto
   Object.assign(ui, { etapa: "", sig: "", buscar: "", filtro: s._sig.lista }); ui.orden = filas.filter((x) => x._sig.lista === ui.filtro).sort(porUrgencia).map((x) => x.id);
 }
+// Lo que sigue depende de la persona, salvo enviarle su mensaje. La base no dice si ya se envió, así que no se afirma.
+const porEnviar = (s) => s.estado === "en_proceso" && (esperaEnlace(s) || (citaViva(s) && !respuesta(s)));
+function siguienteDe(s) {
+  if (s._sig.lista === "hacer") return null;
+  const o = ui.orden, i = o.indexOf(s.id), vale = (x) => x && x.id !== s.id && x._sig.lista === "hacer";
+  const x = [...o.slice(i + 1), ...o.slice(0, Math.max(i, 0))].map((k) => filas.find((f) => f.id === k)).find(vale) || filas.filter(vale).sort(porUrgencia)[0];
+  return x ? franjaSiguiente(porEnviar(s) ? "Si ya le envió el mensaje, por ahora no depende de usted." : "Por ahora no depende de usted.", nombre(x), x._sig.t, "aspirante=" + x.id) : null;
+}
 function vFicha(id) {
   const s = filas.find((x) => x.id === id); if (s) ubicar(s);
   const miga = migaFicha("aspirantes", `Aspirantes · ${ui.sig || (ui.etapa ? NOMBRE_ETAPA[ui.etapa] : GRUPO[ui.filtro])}`, "aspirante", ui.orden, id);
@@ -506,7 +537,7 @@ function vFicha(id) {
       : h("section", { class: "panel paso" }, h("div", { class: "paso-cab" }, h("div", {}, h("h2", {}, NOMBRE_ETAPA[s.etapa]), s._sig.limite && h("p", { class: "detalle" }, `Responde: ${s._sig.quien === YO ? YO : s._sig.quien.toLowerCase()}, ${plazo(s._sig.limite)}.`)),
         iA > 0 && h("button", { type: "button", class: "enlace chico", title: iA > 0 ? NOMBRE_ETAPA[ETAPAS[iA - 1][0]] : null, onclick: (ev) => mover(s, "volver", {}, "Volvió a la etapa anterior.", ev.currentTarget) }, "Volver a la etapa anterior")),
         h("div", { class: "trabajo" }, TRABAJO[s.etapa](s, s.pasos[s.etapa] || {}))),
-    panelMensaje(s), panelDotacion(s)];
+    !porEnviar(s) && siguienteDe(s), panelMensaje(s), panelDotacion(s), porEnviar(s) && siguienteDe(s)];
   const conoce = () => [perfil(s),
     h("section", { class: "panel" }, h("h2", {}, "Lo que respondió"), h("dl", {}, dato("Horarios", lista("disponibilidad", d.disponibilidad)), dato("Puede empezar", TXT.desde[d.desde]), dato("Se moviliza en", lista("transporte", [].concat(d.transporte || []))), dato("Experiencia", TXT.experiencia[d.experiencia]), dato("Ha trabajado en", lista("lugares", d.lugares)), dato("Máquinas", lista("maquinas", d.maquinas)), dato("Certificados", lista("certificados", d.certificados)), dato("Supo de nosotros", TXT.como_supo[d.como_supo])),
       d.trabajos?.length > 0 && [h("h3", {}, "Trabajos anteriores"), h("ul", { class: "trabajos" }, d.trabajos.map((t) => h("li", {}, h("b", {}, [t.cargo, t.empresa].filter(Boolean).join(" en ") || "Sin nombre"), t.tiempo && h("small", {}, t.tiempo), (t.referencia || t.telefono) && h("small", {}, "Referencia: " + [t.referencia, t.telefono].filter(Boolean).join(" · ")))))])];
@@ -523,5 +554,5 @@ function vFicha(id) {
         h("section", { class: "tarjeta" }, h("h2", {}, "Datos"), h("dl", { class: "corta" }, dato("Documento", TXT.tipo_doc[s.tipo_doc]), dato("Expedición", s.doc_expedicion && fmt(s.doc_expedicion + "T12:00:00-05:00", { day: "numeric", month: "short", year: "numeric" })), dato("Correo", d.correo), dato("Recibida", fHora(s.recibida_en)), dato("Entró por", s.origen === "clara" ? "Clara" : "Enlace de Recursos Humanos")),
           h("h3", {}, "Autorizaciones"), h("dl", { class: "corta" }, dato("Consultar antecedentes", s.aut_consultas_en ? "Sí" : "No"), dato("Compartir con el cliente", s.aut_cliente ? "Sí" : "No"), dato("Otras vacantes", s.aut_futuras ? "Sí" : "No")))))];
 }
-return { cargar, vista, tareas, buscables, general, fallo: () => falla, olvidar: () => { for (const k of Object.keys(borradores)) delete borradores[k]; for (const k of Object.keys(enlaceTarea)) delete enlaceTarea[k]; filas = []; enlaceNuevo = null; } };
+return { cargar, vista, tareas, buscables, general, fallo: () => falla, olvidar: () => { for (const k of Object.keys(borradores)) delete borradores[k]; for (const k of Object.keys(enlaceTarea)) delete enlaceTarea[k]; filas = []; enlaceNuevo = null; ui.aMano = []; ui.aviso = null; } };
 })();

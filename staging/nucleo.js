@@ -2,7 +2,7 @@
    Nunca innerHTML con datos: el DOM se arma con h(). La llave es la publicable; los permisos viven en la base (RLS). */
 "use strict";
 
-const VERSION = "i1.4.0";
+const VERSION = "i1.5.0";
 const ENTORNOS = {
   staging: { nombre: "Pruebas", url: "https://yunevkubrndtccgocwfg.supabase.co", llave: "sb_publishable_zkDa9TL99nHBMzTDPW4FRA_m7fEx2cq" },
   produccion: null,
@@ -16,6 +16,13 @@ let sb = null;
 const $ = (id) => document.getElementById(id);
 const esNum = (v) => typeof v === "number" && Number.isFinite(v);
 const norm = (s) => String(s || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+/* Una sola forma de buscar en toda la intranet: por palabras, en cualquier orden y sin tildes.
+   Si se pega un número, cuentan solo los dígitos («+57 300 123 4567», «1.000.123»). */
+function buscaEn(v) {
+  const t = norm(v).trim(); let p = t ? t.split(/\s+/) : [];
+  if (/\d/.test(t) && /^[\d\s+().-]+$/.test(t)) { const d = t.replace(/\D/g, ""); p = [d.length === 12 && d.startsWith("573") ? d.slice(2) : d]; }
+  return (texto) => { if (!p.length) return true; const n = norm(texto), junto = n.replace(/(\d)[.-](?=\d)/g, "$1"); return p.every((w) => n.includes(w) || junto.includes(w)); };
+}
 function h(tag, attrs = {}, ...hijos) {
   const el = document.createElement(tag);
   for (const [k, v] of Object.entries(attrs || {})) {
@@ -41,7 +48,7 @@ function toast(texto, tipo, accion) {
   if (mal) setTimeout(() => { toast.campo = document.activeElement; });   // el campo por corregir, que recibe el foco al avisar
   if (!mal) toast.t = setTimeout(() => { elToast.hidden = true; }, accion ? 8000 : 3500);
 }
-document.addEventListener("input", (ev) => { if (elToast.dataset.tipo === "error" && ev.target === toast.campo) elToast.hidden = true; });
+document.addEventListener("input", (ev) => { if (elToast.dataset.tipo === "error" && (ev.target === toast.campo || !toast.campo?.matches("input,select,textarea"))) elToast.hidden = true; });
 document.addEventListener("close", () => { if (elToast.parentNode !== document.body) document.body.append(elToast); }, true);
 
 /* ───────── Piezas comunes de las fichas y las listas ───────── */
@@ -61,6 +68,8 @@ function migaFicha(ruta, titulo, prefijo, orden, id) {
   const i = orden.indexOf(id), paso = (n, ic, t) => { const a = h(orden[i + n] === undefined ? "span" : "a", { class: "paso-ficha", href: orden[i + n] === undefined ? null : `#${prefijo}=${orden[i + n]}`, "aria-label": t, "aria-disabled": orden[i + n] === undefined ? "true" : null }, icono(ic)); return a; };
   return h("div", { class: "miga" }, h("a", { href: "#" + ruta }, icono("atras"), titulo), i >= 0 && orden.length > 1 && h("nav", { class: "vecinas", "aria-label": "Otras fichas de la lista" }, h("span", {}, `${i + 1} de ${orden.length}`), paso(-1, "atras", "Anterior"), paso(1, "sigue", "Siguiente")));
 }
+// Cuando lo que sigue no depende de quien mira: quién es la próxima y para qué.
+const franjaSiguiente = (texto, quien, accion, ruta) => h("section", { class: "panel sigue-otra" }, h("p", {}, texto, " Sigue ", h("b", {}, quien), `: ${accion.charAt(0).toLowerCase() + accion.slice(1)}.`), h("a", { class: "btn sec chico", href: "#" + ruta }, "Ir a la siguiente"));
 /* Actividad: los últimos movimientos al costado y el resto con «Ver más». Recuerda lo ya leído para no parpadear al guardar. */
 const actividades = {}, ULTIMOS = 5;
 function actividad(clave, leer) {

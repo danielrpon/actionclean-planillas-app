@@ -8,7 +8,10 @@ const datos = { centros: [], clientes: [], empleadas: [], horarios: [], accesos:
 
 const fmtHora = (d) => d ? new Intl.DateTimeFormat("es-CO", { timeZone: TZ, hour: "numeric", minute: "2-digit", hour12: true }).format(new Date(d)).replace(/\s/g, "\u00a0") : "—";
 const fmtDuracion = (h) => { const m = Math.round(h * 60); return `${Math.floor(m / 60)}\u00a0h ${String(m % 60).padStart(2, "0")}\u00a0min`; };
-const mapa = (lat, lng) => h("a", { href: `https://www.google.com/maps?q=${lat},${lng}`, target: "_blank", rel: "noopener noreferrer" }, "Ver en el mapa");
+// Distancia en metros entre dos puntos.
+function metros(a, b) { const r = Math.PI / 180, x = Math.sin((b.lat - a.lat) * r / 2) ** 2 + Math.cos(a.lat * r) * Math.cos(b.lat * r) * Math.sin((b.lng - a.lng) * r / 2) ** 2; return Math.round(12742000 * Math.asin(Math.sqrt(x))); }
+const enM = (n) => new Intl.NumberFormat("es-CO", { useGrouping: "always" }).format(n);
+const enlaceMapa = (m, c, texto) => h("a", { href: c && !c.sinCargar && esNum(c.lat) ? `https://www.google.com/maps/dir/${m.lat},${m.lng}/${c.lat},${c.lng}` : `https://www.google.com/maps?q=${m.lat},${m.lng}`, target: "_blank", rel: "noopener noreferrer" }, texto);
 const fmtDia = (d) => new Intl.DateTimeFormat("es-CO", { timeZone: TZ, weekday: "short", day: "numeric", month: "short" }).format(new Date(d));
 const hoyISO = () => new Intl.DateTimeFormat("en-CA", { timeZone: TZ, year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
 const horaEfectiva = (m) => m && (m.hora_declarada || m.registrada_en);
@@ -157,7 +160,8 @@ function filaPendiente(j) {
   const abiertaVieja = sinSalida(j);
 
   const { e: tipo, t: etiqueta } = clasificar(j); let explica;
-  const conGps = [ent, sal].find((m) => m && esNum(m.lat));
+  const ubicadas = [ent, sal].filter((m) => m && esNum(m.lat)), conGps = ubicadas[0];
+  const dudosas = ubicadas.filter((m) => m.validacion !== "verde"), aVer = dudosas.length ? dudosas : ubicadas.slice(0, 1);   // el mapa abre la marca que se está revisando
   if (abiertaVieja) { explica = `No marcó la salida el ${fmtDia(j.fecha + "T12:00:00-05:00")}. Ciérrela con la hora que confirme con ella o con el cliente.`; }
   else if (!c && porWhatsApp(j)) { explica = conGps ? "No había un centro cerca. Tiene ubicación." : "No había un centro cerca, sin ubicación."; }
   else if (!c) { explica = conGps ? 'Marcó "Mi centro no aparece". Tiene ubicación.' : 'Marcó "Mi centro no aparece", sin ubicación.'; }
@@ -168,8 +172,14 @@ function filaPendiente(j) {
       if (!m) continue;
       const q = m.tipo === "entrada" ? "Entrada" : "Salida";
       if (m.declarada) partes.push(`${q} declarada (sin foto) a las ${fmtHora(m.hora_declarada)}`);
-      else if (m.distancia_m == null) partes.push(`${q} sin ubicación`);
-      else if (m.validacion === "rojo") partes.push(`${q} a ${m.distancia_m} m de ${c.nombre} (precisión ±${Math.round(m.precision_m || 0)} m)`);
+      else if (!esNum(m.lat)) partes.push(`${q} sin ubicación`);
+      else if (m.distancia_m == null && !c.sinCargar) {
+        // Al marcar no había con qué comparar. Se calcula ahora y se dice de dónde sale; lo guardado no cambia.
+        const x = metros(m, c);
+        partes.push(Math.abs(m.lat - c.lat) < 1e-6 && Math.abs(m.lng - c.lng) < 1e-6 ? `${q}: la ubicación de ${c.nombre} se tomó de esta misma marca, así que no sirve para comprobarla`
+          : `${q} a ${enM(x)} m de ${c.nombre}, ${x <= c.radio_m ? "dentro" : "fuera"} del radio de ${c.radio_m} m (precisión ±${Math.round(m.precision_m || 0)} m). Distancia calculada con la ubicación actual del centro`);
+      }
+      else if (m.validacion === "rojo") partes.push(`${q} a ${enM(m.distancia_m)} m de ${c.nombre} (precisión ±${Math.round(m.precision_m || 0)} m)`);
       else if (m.validacion === "amarillo") partes.push(`${q} en ${c.nombre}, que no estaba en su programación`);
     }
     explica = partes.length ? partes.map((p) => p.endsWith(".") ? p : p + ".").join(" ") : "Revise la marca.";
@@ -181,7 +191,7 @@ function filaPendiente(j) {
     h("div", { class: "quien" }, h("b", {}, e ? e.nombre : "—"),
       h("small", {}, `${fmtDia(horaEfectiva(ent) || j.fecha)} · ${fmtHora(horaEfectiva(ent))} – ${sal ? fmtHora(horaEfectiva(sal)) + (otroDia(ent, sal) ? ` (${fmtDia(horaEfectiva(sal))})` : "") : "…"}`),
       h("small", {}, c ? c.nombre : "Sin centro"), origenDe(j) ? h("small", {}, origenDe(j)) : null),
-    h("div", { class: "por" }, explica, conGps && h("span", { class: "mapa" }, mapa(conGps.lat, conGps.lng))),
+    h("div", { class: "por" }, explica, aVer.map((m) => h("span", { class: "mapa" }, enlaceMapa(m, c, `Ver la ${m.tipo}${c && !c.sinCargar && esNum(c.lat) ? " y el centro" : ""} en el mapa`)))),
   );
   const fotos = h("div", { class: "fotos" }); fotos.hidden = true;
   const zonaForm = h("div", { class: "form-inline" }); zonaForm.hidden = true;
@@ -216,10 +226,15 @@ function filaPendiente(j) {
 
   if (abiertaVieja) {
     acc.append(h("button", { class: "btn chico", type: "button", onclick: () => {
-      const hora = h("input", { type: "time", value: horarioDeJornada(j)?.hora_fin.slice(0, 5) || "14:30", "aria-label": "Hora de salida" });
+      const prevista = horarioDeJornada(j)?.hora_fin.slice(0, 5) || "";
+      const hora = h("input", { type: "time", value: prevista, "aria-label": "Hora de salida" });
       const dia = h("span", { class: "dia-salida", "aria-live": "polite" });
       const leer = () => Turnos.salidaDeclarada(j.fecha, hora.value, horaEfectiva(ent));
-      const pintar = () => { dia.textContent = hora.value ? `Salida: ${fmtDia(leer().salida)}` : ""; };
+      const pintar = () => {
+        if (!hora.value) { dia.textContent = prevista ? "Escriba la hora confirmada." : "No tiene horario ese día. Escriba la hora confirmada."; return; }
+        const { salida, error } = leer(), horas = ent && !error ? (new Date(salida) - new Date(horaEfectiva(ent))) / 3600000 : 0;
+        dia.textContent = `Salida: ${fmtDia(salida)}.${horas > 0 ? ` Serían ${fmtDuracion(horas)}.` : ""}${hora.value === prevista ? " Es la hora de su horario: cámbiela si salió a otra." : ""}`;
+      };
       hora.addEventListener("input", pintar); pintar();
       formMotivo("Cerrar jornada", async (motivo) => {
         if (!hora.value) throw aviso("Escriba la hora de salida.");
@@ -299,7 +314,7 @@ function dibujarJornadas() {
 /* ───────── Panel lateral: editar sin perder la lista ───────── */
 const lat = $("lateral"); let sucio = false;
 function abrirPanel(f) {
-  for (const x of [$("emp-form"), $("centro-form")]) x.hidden = x !== f;
+  for (const x of lat.children) if (x.classList.contains("panel")) x.hidden = x !== f;
   sucio = false; if (!lat.open) lat.showModal(); lat.scrollTop = 0; lat.setAttribute("aria-label", f.querySelector("h2").textContent);
   const t = f.querySelector("h2"); t.tabIndex = -1; t.focus();
 }
@@ -341,7 +356,7 @@ function listaMaestra({ cuerpo, zona, cols, que, todos, grupos, clave, texto, bu
   const c = $(cuerpo), z = $(zona), pie = c.closest(".tabla-envoltura").nextElementSibling; if (pie?.classList.contains("tarea-mas")) pie.remove();
   const otra = async () => { await cargarMaestros(); Intranet.contadores(); PINTAR[clave === "emp" ? "empleadas" : "centros"](); };
   if (!todos.length) { z.replaceChildren(); c.replaceChildren(enTabla(cols, falloMaestros ? falloCarga(que, otra) : h("div", { class: "vacio" }, h("b", {}, vacio[0]), vacio[1]))); return; }
-  const q = norm($(busca).value).trim(), base = todos.filter((x) => !q || norm(texto(x)).includes(q)), G = grupos.map(([k, t, f]) => [k, t, base.filter(f)]);
+  const q = $(busca).value.trim(), es = buscaEn(q), base = todos.filter((x) => es(texto(x))), G = grupos.map(([k, t, f]) => [k, t, base.filter(f)]);
   conservarFoco(z, () => z.replaceChildren(filtrosDe("Filtrar " + que, G.filter(([k, , l]) => !k || l.length || k === ui[clave]).map(([k, t, l]) => [k, t, l.length]), ui[clave], (k) => { ui[clave] = k; PINTAR[clave === "emp" ? "empleadas" : "centros"](); })));
   const ver = G.find(([k]) => k === ui[clave])[2]; c.replaceChildren();
   if (falloMaestros) c.append(enTabla(cols, h("p", { class: "nota mal" }, "No se pudo actualizar todo. Puede faltar información. ", h("button", { type: "button", class: "enlace", onclick: otra }, "Reintentar"))));
@@ -578,5 +593,5 @@ function abrirFormCentro(c, coordsIniciales) {
   abrirPanel(f);
 }
 
-return { cargar: async () => { await cargarMaestros(); await cargarPendientes(); }, pintar: (v, r) => PINTAR[v](r), tareas, buscables, soltar, general: () => { ui.pend = ""; }, fallo: () => falloMaestros || falloPend, olvidar: () => { Object.assign(datos, { conAccesos: false, centros: [], clientes: [], empleadas: [], horarios: [], accesos: new Map() }); pend = []; bloqueadas = []; jorn = []; diaJ = ""; Object.assign(ui, { pend: "", jor: "", emp: "", centro: "" }); }, alEntrar: () => { $("j-fecha").value = hoyISO(); } };
+return { cargar: async () => { await cargarMaestros(); await cargarPendientes(); }, pintar: (v, r) => PINTAR[v](r), tareas, buscables, soltar, abrirPanel, piePanel, general: () => { ui.pend = ""; }, fallo: () => falloMaestros || falloPend, olvidar: () => { Object.assign(datos, { conAccesos: false, centros: [], clientes: [], empleadas: [], horarios: [], accesos: new Map() }); pend = []; bloqueadas = []; jorn = []; diaJ = ""; Object.assign(ui, { pend: "", jor: "", emp: "", centro: "" }); }, alEntrar: () => { $("j-fecha").value = hoyISO(); } };
 })();

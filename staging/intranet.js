@@ -183,6 +183,7 @@ function vInicio() {
       if (!listos.has(m)) return h("section", { class: "bandeja" }, h("div", { class: "bandeja-cab" }, h("h2", {}, t)), huesos(3));
       if (MODULOS[m].obj.fallo()) return null;
       return h("section", { class: "bandeja", "aria-labelledby": "t-" + m }, h("div", { class: "bandeja-cab" }, h("h2", { id: "t-" + m }, t), h("span", { class: "detalle" }, mias.length ? plural(mias.length, "pendiente", "pendientes") : "")),
+        MODULOS[m].obj.nota?.(),
         mias.length > TOPE_INICIO && grupos(mias, primera),
         h("ol", { class: "tareas-lista" }, mias.length ? mias.slice(0, TOPE_INICIO).map(filaTarea) : h("li", { class: "vacio" }, h("b", {}, "Nada pendiente por ahora"), "Cuando algo necesite su acción, aparece aquí."),
           mias.length > TOPE_INICIO && h("li", {}, h("button", { class: "enlace tarea-mas", type: "button", onclick: () => { MODULOS[m].obj.general(); ir(primera); } }, `Ver los ${mias.length} en ${NOMBRE[primera]}`))));
@@ -207,7 +208,7 @@ function marcar(i) {
 }
 function elegir(i) { const x = items[i]; if (!x) return; dlg.close(); x.run ? x.run() : ir(x.ruta); }
 function filtrar() {
-  const v = norm(q.value).trim(), palabras = v.split(/\s+/), lista = v ? fuentes.filter((x) => palabras.every((p) => x.n.includes(p))) : fuentes.filter((x) => x.g === "Ir a");
+  const v = q.value.trim(), es = buscaEn(v), lista = v ? fuentes.filter((x) => es(x.n)) : fuentes.filter((x) => x.g === "Ir a");
   const grupos = ["Ir a", "Aspirantes", "Empleadas", "Centros", "Leads", "Solicitudes"].map((g) => [g, lista.filter((x) => x.g === g).slice(0, v ? 6 : 10)]).filter(([, l]) => l.length);
   items = grupos.flatMap(([, l]) => l); activo = 0;
   res.replaceChildren(...(items.length ? grupos.map(([g, l]) => h("div", { class: "res-grupo", role: "group", "aria-label": g }, h("p", { class: "res-cab", "aria-hidden": "true" }, g),

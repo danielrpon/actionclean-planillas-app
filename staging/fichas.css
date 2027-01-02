@@ -215,6 +215,15 @@ body[data-sesion=no] .saltar{display:none}
 .barra:empty{display:none}
 .solo{display:flex;align-items:center;gap:10px;margin:-4px 0 12px;color:var(--suave)}
 .solo b{color:var(--tinta)}
+.nota-area{margin:0 0 12px;color:var(--suave);font-size:14px}
+.sigue-otra{display:flex;align-items:center;justify-content:space-between;gap:12px 16px;flex-wrap:wrap;padding-block:14px}.sigue-otra p{margin:0;flex:1 1 240px}
+.ultimo{margin:0;padding:10px 14px;border-radius:10px;background:var(--fondo,#F3F5F9);overflow-wrap:anywhere}.ultimo small,.notas-antes small{display:block;color:var(--suave)}
+.notas-antes{display:flex;align-items:center;justify-content:space-between;gap:10px 16px;flex-wrap:wrap;margin:10px 0}.notas-antes p{margin:0;font-weight:400;flex:1 1 260px}
+.a-mano .abierto{align-self:center;color:var(--suave)}
+.lateral .persona-acc{justify-content:flex-start;margin-bottom:18px}.lateral dl.sol + dl.sol{margin-top:0;padding-top:12px;border-top:0}
+.por .mapa{display:block}
+.sols + .tarea-mas{margin-top:0}.resumen{margin-bottom:10px}
+#sol-panel .detalle{margin-top:14px}
 .aviso-datos{margin:0 0 12px}.fila-aviso .aviso-datos{margin:0}
 .th-orden{display:inline-flex;align-items:center;gap:4px;padding:4px 6px;margin:-4px -6px;border:0;border-radius:6px;background:none;font:inherit;color:inherit;cursor:pointer}
 .th-orden span{color:#8A8DA3}
@@ -255,6 +264,8 @@ button.nombre{padding:0;border:0;background:none;font:inherit;font-weight:700;co
   .barra .filtros.sigue{-webkit-mask-image:linear-gradient(90deg,#000 calc(100% - 28px),transparent);mask-image:linear-gradient(90deg,#000 calc(100% - 28px),transparent)}
   #emp-cuerpo td.acciones:empty,#centro-cuerpo td.acciones{display:none}
   button.nombre{min-height:32px}
+  .tabla.clic .enlaces-fila{display:flex;gap:8px;margin-top:4px}.tabla.clic .enlaces-fila a{display:inline-flex;align-items:center;justify-content:center;min-height:44px;padding:0 16px;margin:0;border:1px solid var(--linea);border-radius:10px;text-decoration:none}
+  .tabla.clic.sols td:nth-child(2){display:block;text-align:right}.tabla.clic.sols td:nth-child(3),.tabla.clic.sols td:nth-child(4){display:block;grid-column:1 / -1}.tabla.clic.sols td:nth-child(5){grid-column:1}.tabla.clic.sols td.num{text-align:left}.tabla.clic.sols .nada{display:none}
   .vista .tabla tr.fila-aviso td{width:100%}
   #j-cuerpo .fila-aviso td::before{content:none}
 }
