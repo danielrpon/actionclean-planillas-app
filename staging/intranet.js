@@ -1,5 +1,5 @@
 /* Intranet · Action Clean · ingreso, menú, Inicio y buscador.
-   El menú muestra solo los módulos de cada perfil, pero quien protege los datos es la base (migración 0013). */
+   El menú muestra solo los módulos de cada perfil, pero quien protege los datos es la base (permisos por fila). */
 "use strict";
 
 const Intranet = (() => {
@@ -107,6 +107,7 @@ $("b-salir").addEventListener("click", async () => { yo = null; Seleccion.olvida
 history.scrollRestoration = "manual";
 const alturas = {};   // por dónde iba cada lista
 function ir(r, reemplazar) {
+  if (!Programacion.soltar()) return;
   if (ultima) alturas[ultima] = scrollY;
   if (location.hash !== "#" + r) history[reemplazar ? "replaceState" : "pushState"](null, "", "#" + r);
   llegar();
@@ -155,7 +156,7 @@ function contadores() {
   });
 }
 document.querySelectorAll(".nav-item").forEach((b) => b.addEventListener("click", () => ir(b.dataset.vista)));
-for (const ev of ["hashchange", "popstate"]) addEventListener(ev, () => { if (!yo || location.hash === ultima) return; if (ultima) alturas[ultima] = scrollY; llegar(); });
+for (const ev of ["hashchange", "popstate"]) addEventListener(ev, () => { if (!yo || location.hash === ultima) return; if (!Programacion.soltar()) return history.pushState(null, "", ultima); if (ultima) alturas[ultima] = scrollY; llegar(); });
 
 /* ───────── Inicio ───────── */
 function flecha() {
@@ -184,7 +185,7 @@ function vInicio() {
       return h("section", { class: "bandeja", "aria-labelledby": "t-" + m }, h("div", { class: "bandeja-cab" }, h("h2", { id: "t-" + m }, t), h("span", { class: "detalle" }, mias.length ? plural(mias.length, "pendiente", "pendientes") : "")),
         mias.length > TOPE_INICIO && grupos(mias, primera),
         h("ol", { class: "tareas-lista" }, mias.length ? mias.slice(0, TOPE_INICIO).map(filaTarea) : h("li", { class: "vacio" }, h("b", {}, "Nada pendiente por ahora"), "Cuando algo necesite su acción, aparece aquí."),
-          mias.length > TOPE_INICIO && h("li", {}, h("button", { class: "enlace tarea-mas", type: "button", onclick: () => ir(primera) }, `Ver los ${mias.length} en ${NOMBRE[primera]}`))));
+          mias.length > TOPE_INICIO && h("li", {}, h("button", { class: "enlace tarea-mas", type: "button", onclick: () => { MODULOS[m].obj.general(); ir(primera); } }, `Ver los ${mias.length} en ${NOMBRE[primera]}`))));
     }))];
 }
 function vSinAcceso() { return [h("div", { class: "vacio" }, h("b", {}, "Su perfil no incluye esta sección"), "Si la necesita, pídala a Administración. ", h("a", { href: "#inicio" }, "Volver a Inicio"))]; }
@@ -216,7 +217,7 @@ function filtrar() {
 }
 const BUSCA = { comercial: "lead, celular o cotización", seleccion: "aspirante, documento o celular", programacion: "empleada, cédula o centro" };
 const guiaBuscar = () => mods.length === 1 ? BUSCA[mods[0]] : "el nombre, el celular o el número de la cotización";
-function abrirBuscador() { if ($("lateral").open) return; q.placeholder = mods.length === 1 ? BUSCA[mods[0]].replace(/^./, (x) => x.toUpperCase()) : "Nombre, centro, celular o cotización"; abrirNav(false); menuU(false); fuentes = armarFuentes(); q.value = ""; filtrar(); dlg.showModal(); q.focus(); }
+function abrirBuscador() { if (!Programacion.soltar()) return; q.placeholder = mods.length === 1 ? BUSCA[mods[0]].replace(/^./, (x) => x.toUpperCase()) : "Nombre, centro, celular o cotización"; abrirNav(false); menuU(false); fuentes = armarFuentes(); q.value = ""; filtrar(); dlg.showModal(); q.focus(); }
 q.addEventListener("input", filtrar);
 q.addEventListener("keydown", (e) => {
   if (e.key === "ArrowDown") { e.preventDefault(); marcar(activo + 1); }

@@ -37,10 +37,11 @@ function toast(texto, tipo, accion) {
   elToast.setAttribute("role", mal ? "alert" : "status"); elToast.dataset.tipo = tipo || "";
   elToast.replaceChildren(h("span", {}, texto), ...[accion && h("button", { type: "button", class: "toast-b", onclick: () => { elToast.hidden = true; accion.run(); } }, accion.t),
     mal && h("button", { type: "button", class: "toast-x", "aria-label": "Cerrar el aviso", onclick: () => { elToast.hidden = true; } }, icono("cerrar"))].filter(Boolean));
-  elToast.hidden = false; clearTimeout(toast.t);
+  elToast.hidden = false; clearTimeout(toast.t); toast.campo = null;
+  if (mal) setTimeout(() => { toast.campo = document.activeElement; });   // el campo por corregir, que recibe el foco al avisar
   if (!mal) toast.t = setTimeout(() => { elToast.hidden = true; }, accion ? 8000 : 3500);
 }
-document.addEventListener("input", () => { if (elToast.dataset.tipo === "error") elToast.hidden = true; });
+document.addEventListener("input", (ev) => { if (elToast.dataset.tipo === "error" && ev.target === toast.campo) elToast.hidden = true; });
 document.addEventListener("close", () => { if (elToast.parentNode !== document.body) document.body.append(elToast); }, true);
 
 /* ───────── Piezas comunes de las fichas y las listas ───────── */
@@ -85,7 +86,11 @@ const huesos = (n = 5) => h("div", { class: "tabla-envoltura huesos", role: "sta
 
 // Mismo aviso de carga fallida en todas las pantallas.
 const falloCarga = (que, reintentar) => h("div", { class: "vacio", role: "alert" }, h("b", {}, `No se pudieron cargar ${que}`), "Revise su conexión y vuelva a intentar.", h("p", {}, h("button", { type: "button", class: "btn sec chico", onclick: (ev) => { ev.currentTarget.disabled = true; reintentar(); } }, "Reintentar")));
-const filtrosDe = (rotulo, grupos, activo, elegir) => h("div", { class: "filtros", role: "group", "aria-label": rotulo }, grupos.map(([k, t, n]) => h("button", { type: "button", class: "filtro", "aria-pressed": String(activo === k), onclick: () => elegir(k) }, t, h("b", {}, n))));
+// Se desvanece el borde solo cuando quedan filtros por ver a la derecha.
+const sobra = (x) => x.classList.toggle("sigue", x.scrollWidth - x.clientWidth - x.scrollLeft > 4);
+const alCaber = new ResizeObserver((l) => l.forEach((e) => e.target.isConnected ? sobra(e.target) : alCaber.unobserve(e.target)));
+const filtrosDe = (...x) => { const f = botonesFiltro(...x); f.addEventListener("scroll", () => sobra(f), { passive: true }); alCaber.observe(f); return f; };
+const botonesFiltro = (rotulo, grupos, activo, elegir) => h("div", { class: "filtros", role: "group", "aria-label": rotulo }, grupos.map(([k, t, n]) => h("button", { type: "button", class: "filtro", "aria-pressed": String(activo === k), onclick: () => elegir(k) }, t, h("b", {}, n))));
 // Al volver a dibujar, el foco regresa al mismo control: quien usa teclado no pierde el lugar.
 function conservarFoco(zona, dibujar) {
   const clave = (x) => (x.getAttribute("aria-label") || x.textContent).replace(/\d+/g, ""), a = document.activeElement, dentro = a && a !== zona && zona.contains(a), iguales = (t, k) => [...zona.querySelectorAll(t)].filter((x) => clave(x) === k);

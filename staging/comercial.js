@@ -90,17 +90,22 @@ function refocar(fn) { return (v, el) => { const pos = el.selectionStart; fn(v);
 const GRUPOS = [["curso", "En curso"], ["ganado", "Ganados"], ["perdido", "Perdidos"], ["otros", "No calificados"]];
 const grupoDe = (l) => l.estado !== "abierto" ? l.estado : l.categoria === "cliente_calificado" ? "curso" : "otros";
 const atiende = (l) => l._sig.e === "rojo" || l._sig.e === "amarillo";
+const coincide = (l, q) => !q || norm([l.nombre, l.empresa, l.celular, l.servicio, l.zona].join(" ")).includes(q);
 function filtrar() {
-  const q = norm(ui.buscar).trim(), base = datos.leads.filter((l) => enPeriodo(l.ultimo_mensaje || l.primer_mensaje, ui.periodo) && (!q || norm([l.nombre, l.empresa, l.celular, l.servicio, l.zona].join(" ")).includes(q)));
+  const q = norm(ui.buscar).trim(), base = datos.leads.filter((l) => enPeriodo(l.ultimo_mensaje || l.primer_mensaje, ui.periodo) && coincide(l, q));
   const urgencia = (a, b) => (ORDEN_U[a._sig.e] - ORDEN_U[b._sig.e]) || String(b.ultimo_mensaje || b.primer_mensaje).localeCompare(String(a.ultimo_mensaje || a.primer_mensaje));
   const lista = base.filter((l) => grupoDe(l) === ui.filtro && (!ui.sig || (l._sig.t === ui.sig && atiende(l)))).sort(urgencia);
   return { q, base, lista: ordenar(lista, ui.ordenLead, (l, k) => l[k]) };
 }
 function vLeads() {
+  if (ui.sig && !datos.leads.some((l) => l._sig.t === ui.sig && atiende(l))) ui.sig = "";   // ya se atendieron todos
   const { q, base, lista } = filtrar(), cuantos = (k) => base.filter((l) => grupoDe(l) === k).length;
   ui.orden = lista.map((l) => l.id);
   const cuerpo = h("tbody"), mas = porTandas(cuerpo, lista, filaLead, ["leads", ui.filtro, ui.periodo, ui.sig, q].join("|"));
   const otro = GRUPOS.find(([k]) => k !== ui.filtro && cuantos(k));
+  // Antes de ofrecer «ver desde el inicio» se cuenta: el enlace nunca lleva a otra pantalla vacía.
+  const viejos = lista.length || otro || ui.periodo === "todo" ? [] : datos.leads.filter((l) => coincide(l, q));
+  const verViejos = () => { ui.periodo = "todo"; ui.sig = ""; if (!viejos.some((l) => grupoDe(l) === ui.filtro)) ui.filtro = grupoDe(viejos[0]); pintar(); };
   return [
     h("header", { class: "cab" }, h("div", {}, h("h1", {}, "Leads de Beto"), h("p", { class: "sub" }, "Cada conversación de WhatsApp que Beto atendió, con su solicitud y cotización cuando existen."))),
     h("div", { class: "barra" },
@@ -110,14 +115,15 @@ function vLeads() {
     h("div", { class: "tabla-envoltura" }, lista.length ? h("table", { class: "tabla clic" },
       h("thead", {}, h("tr", {}, h("th", {}, "Contacto"), h("th", {}, "Servicio"), thOrden("Llegó", "primer_mensaje", ui.ordenLead, (o) => { ui.ordenLead = o; pintar(); }), h("th", {}, "Solicitud"), h("th", {}, "Qué sigue"), h("th", {}, "Enlaces"))),
       cuerpo)
-      : h("div", { class: "vacio" }, h("b", {}, q ? "Sin resultados" : `Nada en ${GRUPOS.find(([k]) => k === ui.filtro)[1].toLowerCase()}`),
-        otro ? [`Hay ${cuantos(otro[0])} en ${otro[1].toLowerCase()}. `, h("button", { type: "button", class: "enlace", onclick: () => { ui.filtro = otro[0]; ui.sig = ""; pintar(); } }, "Verlos")]
-          : ui.periodo !== "todo" ? [q ? "Pruebe con otra palabra o busque en todo el tiempo. " : "No hay conversaciones en este periodo. ", h("button", { type: "button", class: "enlace", onclick: () => { ui.periodo = "todo"; pintar(); } }, "Ver desde el inicio")] : q ? "Pruebe con otra palabra." : "Cuando Beto atienda a alguien, aparece aquí.")), mas,
+      : h("div", { class: "vacio" }, h("b", {}, q ? "Sin resultados" : `Nada en "${GRUPOS.find(([k]) => k === ui.filtro)[1]}"`),
+        otro ? [`Hay ${cuantos(otro[0])} en "${otro[1]}". `, h("button", { type: "button", class: "enlace", onclick: () => { ui.filtro = otro[0]; ui.sig = ""; pintar(); } }, "Verlos")]
+          : viejos.length ? [`Hay ${viejos.length} de antes de este periodo. `, h("button", { type: "button", class: "enlace", onclick: verViejos }, "Ver desde el inicio")] : q ? "Pruebe con otra palabra." : "Cuando Beto atienda a alguien, aparece aquí.")), mas,
   ];
 }
 // Si se llega a la ficha sin pasar por la lista, se arma la lista a la que pertenece: así hay vecinas y el regreso tiene sentido.
 function ubicar(l) {
   if (ui.orden.includes(l.id)) return;
+  ui.orden = filtrar().lista.map((x) => x.id); if (ui.orden.includes(l.id)) return;   // al recargar se respeta el filtro que estaba puesto
   Object.assign(ui, { filtro: grupoDe(l), buscar: "", sig: "", ordenLead: null }); if (!enPeriodo(l.ultimo_mensaje || l.primer_mensaje, ui.periodo)) ui.periodo = "todo";
   ui.orden = filtrar().lista.map((x) => x.id);
 }
@@ -176,7 +182,7 @@ function vLead(id) {
   };
   const dato = (k, v) => v ? h("div", {}, h("dt", {}, k), h("dd", {}, v)) : null;
   return [
-    migaFicha("leads", `Leads de Beto · ${GRUPOS.find(([k]) => k === ui.filtro)[1]}`, "lead", ui.orden, l.id),
+    migaFicha("leads", `Leads de Beto · ${ui.sig || GRUPOS.find(([k]) => k === ui.filtro)[1]}`, "lead", ui.orden, l.id),
     cabeceraPersona(nombreDe(l), [l.empresa, l.servicio].filter(Boolean).join(" · ") || "Sin servicio registrado", chip(sig.e, sig.t), [l.celular && copiable(l.celular, "el celular", "Cel."), l.zona && h("span", {}, l.zona)], [...enlaces, sinEnlaces]),
     h("div", { class: "ficha" },
       h("div", {},
@@ -204,7 +210,7 @@ function textoEvento(e) {
 
 function vSolicitudes() {
   const q = norm(ui.buscarSol);
-  const lista = datos.sols.filter((s) => enPeriodo(s.recibida, ui.periodoSol) && (!q || norm([s.sol, s.cot, s.contacto, s.empresa, s.ciudad, s.celular].join(" ")).includes(q)));
+  const todas = datos.sols.filter((s) => !q || norm([s.sol, s.cot, s.contacto, s.empresa, s.ciudad, s.celular].join(" ")).includes(q)), lista = todas.filter((s) => enPeriodo(s.recibida, ui.periodoSol));
   const cuerpo = h("tbody"), mas = porTandas(cuerpo, ordenar(lista, ui.ordenSol, (s, k) => k === "total" ? s.total == null ? null : Number(s.total) : s[k]), (s) => h("tr", {},
     h("td", { class: "h" }, s.cot || "Sin cotización", h("small", {}, s.sol)),
     h("td", { class: "h" }, fDia(s.recibida), h("small", {}, hace(diasDesde(s.recibida)))),
@@ -221,9 +227,9 @@ function vSolicitudes() {
     h("div", { class: "tabla-envoltura" }, lista.length ? h("table", { class: "tabla" },
       h("thead", {}, h("tr", {}, h("th", {}, "Cotización"), thOrden("Recibida", "recibida", ui.ordenSol, (o) => { ui.ordenSol = o; pintar(); }), h("th", {}, "Contacto"), h("th", {}, "Servicio"), thOrden("Total", "total", ui.ordenSol, (o) => { ui.ordenSol = o; pintar(); }, "num"), h("th", {}, "Lead de Beto"))),
       cuerpo)
-      : h("div", { class: "vacio" }, h("b", {}, "Sin solicitudes"), ui.periodoSol !== "todo" ? [q ? "Pruebe con otra palabra o busque en todo el tiempo. " : "No llegó ninguna en este periodo. ", h("button", { type: "button", class: "enlace", onclick: () => { ui.periodoSol = "todo"; pintar(); } }, "Ver desde el inicio")] : q ? "Pruebe con otra palabra." : "Cuando llegue una, aparece aquí.")), mas,
+      : h("div", { class: "vacio" }, h("b", {}, "Sin solicitudes"), todas.length ? [`${todas.length === 1 ? "Hay 1" : `Hay ${todas.length}`} de antes de este periodo. `, h("button", { type: "button", class: "enlace", onclick: () => { ui.periodoSol = "todo"; pintar(); } }, "Ver desde el inicio")] : q ? "Pruebe con otra palabra." : "Cuando llegue una, aparece aquí.")), mas,
   ];
 }
 
-return { cargar, vista, tareas, buscables, fallo: () => fallo };
+return { cargar, vista, tareas, buscables, general: () => Object.assign(ui, { filtro: "curso", periodo: "30", buscar: "", sig: "", ordenLead: null }), fallo: () => fallo };
 })();

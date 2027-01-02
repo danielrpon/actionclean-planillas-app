@@ -1,4 +1,4 @@
-/* Fichas, listas compactas y menú plegable (1-ene-2027). Va después de las demás hojas y conserva su mundo visual. */
+/* Fichas, listas compactas y menú plegable. Va después de las demás hojas y conserva su mundo visual. */
 
 /* Densidad: la lista es el trabajo; lo demás es contexto */
 .app{grid-template-columns:232px minmax(0,1fr)}
@@ -189,7 +189,7 @@ a.paso-ficha:active{transform:scale(.97)}
 .franja button{padding-inline:9px}.franja b{gap:4px}.franja small{font-size:11px}
 @media (min-width:761px){.ancha{min-width:136px}}
 
-/* ── Segunda vuelta (2-ene-2027) ── */
+/* ── Filtros, panel lateral y avisos ── */
 .saltar{position:fixed;left:12px;top:-60px;z-index:50;padding:10px 16px;border-radius:10px;background:var(--tinta);color:#fff;font-weight:700}
 .saltar:focus{top:12px}
 body[data-sesion=no] .saltar{display:none}
@@ -215,6 +215,7 @@ body[data-sesion=no] .saltar{display:none}
 .barra:empty{display:none}
 .solo{display:flex;align-items:center;gap:10px;margin:-4px 0 12px;color:var(--suave)}
 .solo b{color:var(--tinta)}
+.aviso-datos{margin:0 0 12px}.fila-aviso .aviso-datos{margin:0}
 .th-orden{display:inline-flex;align-items:center;gap:4px;padding:4px 6px;margin:-4px -6px;border:0;border-radius:6px;background:none;font:inherit;color:inherit;cursor:pointer}
 .th-orden span{color:#8A8DA3}
 th[aria-sort] .th-orden,th[aria-sort] .th-orden span{color:var(--azul-osc)}
@@ -251,7 +252,7 @@ button.nombre{padding:0;border:0;background:none;font:inherit;font-weight:700;co
 @media (max-width:760px){
   .tipos{display:grid}.tipo{min-height:44px}
   .lateral .panel{padding:18px 14px 0}.lateral .pie-panel{margin-inline:-14px;padding:12px 14px}
-  .barra .filtros{-webkit-mask-image:linear-gradient(90deg,#000 calc(100% - 28px),transparent);mask-image:linear-gradient(90deg,#000 calc(100% - 28px),transparent);padding-right:26px}
+  .barra .filtros.sigue{-webkit-mask-image:linear-gradient(90deg,#000 calc(100% - 28px),transparent);mask-image:linear-gradient(90deg,#000 calc(100% - 28px),transparent)}
   #emp-cuerpo td.acciones:empty,#centro-cuerpo td.acciones{display:none}
   button.nombre{min-height:32px}
   .vista .tabla tr.fila-aviso td{width:100%}
