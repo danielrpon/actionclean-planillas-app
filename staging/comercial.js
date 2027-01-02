@@ -48,7 +48,7 @@ let fallo = false;
 async function cargar() {
   const [l, s] = await Promise.all([
     traerTodo(() => sb.from("leads").select("*").order("primer_mensaje", { ascending: false }).order("id")),
-    traerTodo(() => sb.from("solicitudes").select("*").order("recibida", { ascending: false }).order("id")),
+    traerTodo(() => sb.from("solicitudes").select("*").order("recibida", { ascending: false }).order("sol")),
   ]);
   if (l.error || s.error) { fallo = true; return; }
   fallo = false;
