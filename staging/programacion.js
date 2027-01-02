@@ -246,6 +246,7 @@ async function pintarJornadas() {
 }
 
 /* ───────── Empleadas ───────── */
+$("emp-buscar").addEventListener("input", () => pintarEmpleadas());
 $("b-nueva-emp").addEventListener("click", () => abrirFormEmpleada(null));
 function textoAcceso(e) {
   const a = datos.accesos.get(e.id);
@@ -258,14 +259,16 @@ function textoAcceso(e) {
 function pintarEmpleadas() {
   const cuerpo = $("emp-cuerpo");
   if (!datos.empleadas.length) { cuerpo.replaceChildren(h("tr", {}, h("td", { colspan: "7", class: "vacio" }, "Aún no hay empleadas. Cree la primera con «Nueva empleada»."))); return; }
-  cuerpo.replaceChildren(...datos.empleadas.map((e) => h("tr", {},
+  const q = norm($("emp-buscar").value), ver = datos.empleadas.filter((e) => !q || norm([e.nombre, e.cedula, centroPorId(e.centro_habitual_id)?.nombre].join(" ")).includes(q));
+  if (!ver.length) { cuerpo.replaceChildren(h("tr", {}, h("td", { colspan: "7", class: "vacio" }, h("b", {}, "Sin resultados"), "Pruebe con otra palabra."))); return; }
+  cuerpo.replaceChildren(...ver.map((e) => h("tr", {},
     h("td", {}, h("b", {}, e.nombre), e.activa ? null : h("small", {}, "Inactiva")),
     h("td", {}, e.cedula), h("td", {}, e.perfil), h("td", {}, e.puesto === "movil" ? "Móvil" : "Fijo"),
     h("td", {}, centroPorId(e.centro_habitual_id)?.nombre || "—"),
     h("td", {}, textoAcceso(e)),
     h("td", { class: "acciones" },
       h("button", { class: "btn sec chico", type: "button", onclick: () => abrirFormEmpleada(e) }, "Editar"),
-      h("button", { class: "btn chico", type: "button", onclick: async () => { await abrirFormEmpleada(e); await generarCodigo(e, $("emp-form")); } }, "Código de acceso")))));
+      h("button", { class: "btn sec chico", type: "button", onclick: async () => { await abrirFormEmpleada(e); await generarCodigo(e, $("emp-form")); } }, "Código de acceso")))));
 }
 async function generarCodigo(e, contenedor) {
   const { data, error } = await sb.rpc("generar_codigo", { p_empleada_id: e.id });
@@ -422,11 +425,14 @@ async function bloqueHorarios(e, ficha) {
 }
 
 /* ───────── Centros ───────── */
+$("centro-buscar").addEventListener("input", () => pintarCentros());
 $("b-nuevo-centro").addEventListener("click", () => abrirFormCentro(null));
 function pintarCentros() {
   const cuerpo = $("centro-cuerpo");
   if (!datos.centros.length) { cuerpo.replaceChildren(h("tr", {}, h("td", { colspan: "6", class: "vacio" }, "Aún no hay centros. Cree el primero con «Nuevo centro»."))); return; }
-  cuerpo.replaceChildren(...datos.centros.map((c) => h("tr", {},
+  const q = norm($("centro-buscar").value), ver = datos.centros.filter((c) => !q || norm([c.nombre, clientePorId(c.cliente_id)?.nombre, c.direccion].join(" ")).includes(q));
+  if (!ver.length) { cuerpo.replaceChildren(h("tr", {}, h("td", { colspan: "6", class: "vacio" }, h("b", {}, "Sin resultados"), "Pruebe con otra palabra."))); return; }
+  cuerpo.replaceChildren(...ver.map((c) => h("tr", {},
     h("td", {}, h("b", {}, c.nombre), c.activo ? null : h("small", {}, "Inactivo")),
     h("td", {}, clientePorId(c.cliente_id)?.nombre || "—"),
     h("td", {}, c.direccion || "—"),

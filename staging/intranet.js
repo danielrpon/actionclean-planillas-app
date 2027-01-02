@@ -14,6 +14,7 @@ const DE_ROL = { admin: ["comercial", "seleccion", "programacion"], comercial: [
 const NOMBRE = Object.assign({}, ...Object.values(MODULOS).map((m) => m.vistas));
 const LLAVE = `ac-intranet-${ES_STAGING ? "staging" : "prod"}`, DESTINO = LLAVE + "-destino";
 const TOPE_INICIO = 6, FRESCO = 60000;
+const listos = new Set();   // módulos que ya trajeron sus datos
 let ultima = null, yo = null, rol = null, mods = [], cargadoEn = 0;
 
 const moduloDe = (v) => Object.keys(MODULOS).find((k) => v in MODULOS[k].vistas);
@@ -40,7 +41,7 @@ async function iniciar() {
   mostrarIngreso(errUrl ? (/expired|invalid|denied/i.test(errUrl) ? "El enlace venció o ya se usó. Pida uno nuevo." : "No se pudo entrar con ese enlace. Pida uno nuevo.") : "");
 }
 function mostrarIngreso(texto) {
-  yo = null; mods = [];
+  yo = null; mods = []; listos.clear();
   document.body.dataset.sesion = "no"; $("v-cargando").hidden = true; $("v-login").hidden = false;
   if ($("buscador").open) $("buscador").close();
   // No dejar datos en pantalla de una sesión que terminó.
@@ -63,15 +64,22 @@ async function entrar(session) {
   $("u-nombre").textContent = yo.nombre; $("u-correo-menu").textContent = correo;
   $("u-iniciales").textContent = yo.nombre.split(/[\s.]+/).filter(Boolean).slice(0, 2).map((x) => x[0].toUpperCase()).join("");
   if (a.modulos.includes("programacion")) Programacion.alEntrar();
-  await cargarTodo();
-  if (!yo) return;
+  const carga = cargarTodo();
   $("v-cargando").hidden = true; $("v-login").hidden = true; document.body.dataset.sesion = "si"; abrirNav(false);
   const destino = location.hash.slice(1) || leer(DESTINO) || "inicio"; guardar(DESTINO, null);
-  ir(destino, true);
+  // La pantalla sale de una vez; cada área aparece apenas llegan sus datos.
+  ir(destino, true); await carga;
 }
 // Vista previa del menú de otro perfil (solo Administración). No cambia los permisos de quien mira.
 function verComo(r) { rol = r; mods = DE_ROL[r].filter((m) => yo.modulos.includes(m)); $("u-rol").textContent = r === yo.rol ? ROLES[r] : `Viendo como ${ROLES[r]}`; }
-async function cargarTodo() { await Promise.all(yo.modulos.map((m) => MODULOS[m].obj.cargar())); cargadoEn = Date.now(); }
+async function cargarTodo() {
+  cargadoEn = Date.now();
+  await Promise.all(yo.modulos.map(async (m) => {
+    const nuevo = !listos.has(m); await MODULOS[m].obj.cargar(); if (!yo) return; listos.add(m);
+    if (!nuevo) return;
+    const v = vistaDe(location.hash.slice(1) || "inicio"); v === "inicio" || moduloDe(v) === m ? pintar() : contadores();
+  }));
+}
 // Si una consulta falla: ¿es la conexión o la persona ya no tiene permiso?
 async function revisarSesion() {
   const a = await acceso(); if (!a || a.modulos.length) return true;
@@ -107,19 +115,21 @@ function pintar() {
   const m = moduloDe(v), permitido = v === "inicio" || mods.includes(m);
   contadores();
   document.querySelectorAll(".nav-item").forEach((b) => b.dataset.vista === v ? b.setAttribute("aria-current", "page") : b.removeAttribute("aria-current"));
-  const fija = permitido && m === "programacion";
+  const espera = permitido && m && !listos.has(m), fija = permitido && m === "programacion" && !espera;
   document.querySelectorAll(".vista").forEach((s) => { s.hidden = !(fija && s.id === "vista-" + v); });
   const din = $("vista-dinamica"); din.hidden = fija;
   if (fija) { din.replaceChildren(); Programacion.pintar(v); }
+  else if (espera) din.replaceChildren(h("header", { class: "cab" }, h("h1", {}, NOMBRE[v])), huesos());
   else din.replaceChildren(...(!permitido ? vSinAcceso() : v === "inicio" ? vInicio() : MODULOS[m].obj.vista(r)).flat().filter(Boolean));
   document.title = `${v === "inicio" ? "Inicio" : NOMBRE[v]} · Intranet · Action Clean`;
+  din.classList.toggle("en-inicio", v === "inicio");
   if (v === "inicio" && Date.now() - cargadoEn > FRESCO) refrescar();
 }
 async function refrescar() {
   cargadoEn = Date.now(); await cargarTodo();
   if (yo && (location.hash.slice(1) || "inicio") === "inicio") pintar();
 }
-const tareas = () => mods.flatMap((m) => MODULOS[m].obj.tareas()).sort((a, b) => ORDEN_U[a.e] - ORDEN_U[b.e]);
+const tareas = () => mods.filter((m) => listos.has(m)).flatMap((m) => MODULOS[m].obj.tareas()).sort((a, b) => ORDEN_U[a.e] - ORDEN_U[b.e]);
 function contadores() {
   if (!yo) return;
   const ts = tareas();
@@ -144,18 +154,19 @@ const filaTarea = (x) => h("li", {}, h("button", { type: "button", class: "tarea
 const plural = (n, a, b) => `${n} ${n === 1 ? a : b}`;
 function vInicio() {
   const hoy = new Intl.DateTimeFormat("es-CO", { timeZone: TZ, weekday: "long", day: "numeric", month: "long" }).format(new Date());
-  const ts = tareas(), urg = ts.filter((x) => x.e === "rojo").length, fallos = mods.filter((m) => MODULOS[m].obj.fallo());
+  const ts = tareas(), urg = ts.filter((x) => x.e === "rojo").length, fallos = mods.filter((m) => listos.has(m) && MODULOS[m].obj.fallo());
   return [h("header", { class: "cab" }, h("div", {}, h("h1", {}, "Inicio"), h("p", { class: "sub" }, `${hoy.charAt(0).toUpperCase() + hoy.slice(1)} · ${yo.nombre}`),
     ts.length > 0 && h("p", { class: "sub" }, `${plural(ts.length, "pendiente", "pendientes")}${urg ? `, ${plural(urg, "urgente", "urgentes")}` : ""}. De lo más urgente a lo que puede esperar.`))),
     fallos.length > 0 && h("p", { class: "nota mal" }, `No se pudo cargar ${fallos.map((m) => AREA[m]).join(" ni ")}. `, h("button", { class: "enlace", type: "button", onclick: refrescar }, "Reintentar")),
     // Una lista por área: así los leads no esconden las marcas, ni al revés.
-    [...mods].reverse().map((m) => {
+    h("div", { class: "bandejas" }, [...mods].reverse().map((m) => {
       const mias = ts.filter((x) => moduloDe(x.k) === m), t = AREA[m], primera = Object.keys(MODULOS[m].vistas)[0];
+      if (!listos.has(m)) return h("section", { class: "bandeja" }, h("div", { class: "bandeja-cab" }, h("h2", {}, t)), huesos(3));
       if (MODULOS[m].obj.fallo()) return null;
       return h("section", { class: "bandeja", "aria-labelledby": "t-" + m }, h("div", { class: "bandeja-cab" }, h("h2", { id: "t-" + m }, t), h("span", { class: "detalle" }, mias.length ? plural(mias.length, "pendiente", "pendientes") : "")),
         h("ol", { class: "tareas-lista" }, mias.length ? mias.slice(0, TOPE_INICIO).map(filaTarea) : h("li", { class: "vacio" }, h("b", {}, "Nada pendiente por ahora"), "Cuando algo necesite su acción, aparece aquí."),
-          mias.length > TOPE_INICIO && h("li", {}, h("button", { class: "enlace tarea-mas", type: "button", onclick: () => ir(primera) }, `Ver todo en ${NOMBRE[primera]}`))));
-    })];
+          mias.length > TOPE_INICIO && h("li", {}, h("button", { class: "enlace tarea-mas", type: "button", onclick: () => ir(primera) }, `Ver todo en ${NOMBRE[primera]} (${mias.length})`))));
+    }))];
 }
 function vSinAcceso() { return [h("div", { class: "vacio" }, h("b", {}, "Su perfil no incluye esta sección"), "Si la necesita, pídala a Administración. ", h("a", { href: "#inicio" }, "Volver a Inicio"))]; }
 
@@ -197,6 +208,14 @@ document.querySelectorAll("[data-buscar]").forEach((b) => b.addEventListener("cl
 $("atajo").textContent = /Mac|iPhone|iPad/.test(navigator.platform) ? "⌘ K" : "Ctrl K";
 
 /* ───────── Menú en celular (cajón) y menú del usuario ───────── */
+/* Menú plegado: solo íconos, para dar espacio a las listas. Se recuerda en este equipo. */
+function plegar(v) {
+  document.body.toggleAttribute("data-plegado", v); guardar(LLAVE + "-menu", v ? "1" : null);
+  const b = $("b-plegar"); b.setAttribute("aria-pressed", String(v)); b.setAttribute("aria-label", v ? "Abrir el menú completo" : "Plegar el menú"); b.title = b.getAttribute("aria-label");
+  document.querySelectorAll(".nav-item").forEach((x) => { x.title = v ? x.querySelector(".txt").textContent : ""; });
+}
+$("b-plegar").addEventListener("click", () => plegar(!document.body.hasAttribute("data-plegado")));
+plegar(leer(LLAVE + "-menu") === "1");
 const nav = $("nav"), velo = $("velo"), bMenu = $("b-menu"), bU = $("b-usuario"), mU = $("menu-usuario"), cel = matchMedia("(max-width: 760px)");
 function abrirNav(v) {
   nav.toggleAttribute("data-abierto", v); velo.hidden = !v; bMenu.setAttribute("aria-expanded", String(v));

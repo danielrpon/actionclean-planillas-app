@@ -7,10 +7,12 @@
 <meta name="referrer" content="no-referrer">
 <title>Intranet · Action Clean</title>
 <link rel="icon" href="icono.png">
+<link rel="preconnect" href="https://yunevkubrndtccgocwfg.supabase.co" crossorigin>
 <link rel="stylesheet" href="admin.css?v=i6">
 <link rel="stylesheet" href="comercial.css?v=i6">
 <link rel="stylesheet" href="intranet.css?v=i6">
-<link rel="stylesheet" href="seleccion.css?v=i14">
+<link rel="stylesheet" href="seleccion.css?v=i15">
+<link rel="stylesheet" href="fichas.css?v=i15">
 </head>
 <body data-sesion="no">
 <div class="tira" role="presentation"></div>
@@ -43,7 +45,8 @@
 
 <div class="app" id="v-app">
   <nav class="nav" id="nav" aria-label="Menú principal">
-    <img class="logo" src="logo-compacto.png" alt="Action Clean" width="356" height="160">
+    <div class="nav-cab"><img class="logo" src="logo-compacto.png" alt="Action Clean" width="356" height="160">
+      <button class="icono-btn" type="button" id="b-plegar" aria-label="Plegar el menú" aria-pressed="false"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="4.5" width="17" height="15" rx="2"/><path d="M9.5 4.5v15"/></svg></button></div>
     <button class="buscar-btn" type="button" data-buscar><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/></svg><span>Buscar</span><kbd id="atajo">Ctrl K</kbd></button>
     <div class="areas">
       <div class="grupo-items">
@@ -104,7 +107,7 @@
     <!-- Empleadas -->
     <section class="vista" id="vista-empleadas" hidden>
       <header class="cab"><div><h1>Empleadas</h1><p class="sub">Ficha, centros y horarios, y acceso a la app.</p></div>
-        <button class="btn chico" type="button" id="b-nueva-emp">Nueva empleada</button></header>
+        <div class="barra-der"><input id="emp-buscar" type="search" placeholder="Nombre, cédula o centro" aria-label="Buscar empleadas" autocomplete="off"><button class="btn chico" type="button" id="b-nueva-emp">Nueva empleada</button></div></header>
       <div id="emp-form" class="panel" hidden></div>
       <div class="tabla-envoltura"><table class="tabla">
         <thead><tr><th>Nombre</th><th>Cédula</th><th>Perfil</th><th>Puesto</th><th>Centro habitual</th><th>Acceso</th><th></th></tr></thead>
@@ -115,7 +118,7 @@
     <!-- Centros -->
     <section class="vista" id="vista-centros" hidden>
       <header class="cab"><div><h1>Centros</h1><p class="sub">Los centros activos aparecen en la app de todas las empleadas.</p></div>
-        <button class="btn chico" type="button" id="b-nuevo-centro">Nuevo centro</button></header>
+        <div class="barra-der"><input id="centro-buscar" type="search" placeholder="Centro, cliente o dirección" aria-label="Buscar centros" autocomplete="off"><button class="btn chico" type="button" id="b-nuevo-centro">Nuevo centro</button></div></header>
       <div id="centro-form" class="panel" hidden></div>
       <div class="tabla-envoltura"><table class="tabla">
         <thead><tr><th>Centro</th><th>Cliente</th><th>Dirección</th><th>Ubicación</th><th class="num">Radio</th><th></th></tr></thead>
@@ -138,10 +141,10 @@
 <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
 <script src="vendor/supabase.js"></script>
 <script src="turnos.js?v=i6"></script>
-<script src="nucleo.js?v=i6"></script>
-<script src="comercial.js?v=i6"></script>
-<script src="seleccion.js?v=i14"></script>
-<script src="programacion.js?v=i6"></script>
-<script src="intranet.js?v=i6"></script>
+<script src="nucleo.js?v=i15"></script>
+<script src="comercial.js?v=i15"></script>
+<script src="seleccion.js?v=i15"></script>
+<script src="programacion.js?v=i15"></script>
+<script src="intranet.js?v=i15"></script>
 </body>
 </html>

@@ -8,11 +8,11 @@ const DIA = 86400000;
 const PERDIDAS = ["Precio", "Eligió otro proveedor", "No respondió", "Fuera de la zona", "Servicio que no prestamos", "Otro"];
 const CATEGORIAS = { cliente_calificado: "Cliente calificado", en_progreso: "Conversación sin terminar", fuera_cobertura: "Fuera de cobertura", servicio_no_prestado: "Servicio que no prestamos", proveedor: "Proveedor", otro: "Otro" };
 const datos = { leads: [], sols: [], solsDe: new Map() };
-const ui = { filtro: "curso", periodo: "30", buscar: "", buscarSol: "", periodoSol: "30" };
+const ui = { filtro: "curso", periodo: "30", buscar: "", buscarSol: "", periodoSol: "30", orden: [] };
 
 const fmt = (o) => new Intl.DateTimeFormat("es-CO", { timeZone: TZ, ...o });
 const fDia = (d) => d ? fmt({ day: "numeric", month: "short" }).format(new Date(d)) : "—";
-const fDiaHora = (d) => d ? fmt({ day: "numeric", month: "short", hour: "numeric", minute: "2-digit", hour12: true }).format(new Date(d)).replace(/\s(?=[ap])/g, "\u00a0") : "—";
+const fDiaHora = (d) => d ? fmt({ day: "numeric", month: "short", hour: "numeric", minute: "2-digit", hour12: true }).format(new Date(d)).replace(/\s(?=[apm]\.)/g, "\u00a0") : "—";
 // Día calendario en Bogotá (AAAA-MM-DD) y días calendario transcurridos hasta hoy.
 const DIA_BOG = new Intl.DateTimeFormat("en-CA", { timeZone: TZ, year: "numeric", month: "2-digit", day: "2-digit" });
 const diaBog = (d) => DIA_BOG.format(new Date(d));
@@ -95,6 +95,8 @@ function vLeads() {
     ["otros", "No calificados", base.filter((l) => l.estado === "abierto" && l.categoria !== "cliente_calificado")],
   ];
   const lista = grupos.find((g) => g[0] === ui.filtro)[2].slice().sort((a, b) => (ORDEN_U[a._sig.e] - ORDEN_U[b._sig.e]) || String(b.ultimo_mensaje || b.primer_mensaje).localeCompare(String(a.ultimo_mensaje || a.primer_mensaje)));
+  ui.orden = lista.map((l) => l.id);
+  const cuerpo = h("tbody"), mas = porTandas(cuerpo, lista, filaLead);
   return [
     h("header", { class: "cab" }, h("div", {}, h("h1", {}, "Leads de Beto"), h("p", { class: "sub" }, "Cada conversación de WhatsApp que Beto atendió, con su solicitud y cotización cuando existen."))),
     h("div", { class: "barra" },
@@ -102,8 +104,8 @@ function vLeads() {
       h("div", { class: "barra-der" }, buscador(ui.buscar, "Buscar nombre, empresa o celular", refocar((v) => { ui.buscar = v; pintar(); })), selPeriodo(ui.periodo, (v) => { ui.periodo = v; pintar(); }))),
     h("div", { class: "tabla-envoltura" }, lista.length ? h("table", { class: "tabla clic" },
       h("thead", {}, h("tr", {}, ["Contacto", "Servicio", "Llegó", "Solicitud", "Qué sigue", "Enlaces"].map((x) => h("th", {}, x)))),
-      h("tbody", {}, lista.map(filaLead)))
-      : h("div", { class: "vacio" }, h("b", {}, q ? "Sin resultados" : "Nada en esta etapa"), q ? "Pruebe con otra palabra o amplíe el periodo." : "Amplíe el periodo para ver conversaciones más antiguas.")),
+      cuerpo)
+      : h("div", { class: "vacio" }, h("b", {}, q ? "Sin resultados" : "Nada en esta etapa"), q ? "Pruebe con otra palabra o amplíe el periodo." : "Amplíe el periodo para ver conversaciones más antiguas.")), mas,
   ];
 }
 // Un nombre de WhatsApp sin letras ("." o un emoji) no identifica a nadie: mejor el celular.
@@ -154,18 +156,14 @@ function vLead(id) {
     enlace(l.link_archivos, "Archivos del cliente", "btn sec chico")
       || h("button", { class: "btn sec chico", type: "button", disabled: true, title: "El cliente todavía no ha enviado fotos ni videos" }, "Archivos del cliente")].filter(Boolean);
   const sinEnlaces = !enlaces.some((e) => e.tagName === "A") ? h("p", { class: "detalle" }, "Esta conversación no dejó enlaces: escribió sin número y antes de que Beto generara el formulario.") : null;
-  const historial = h("ol", { class: "historial" }, h("li", {}, h("span", { class: "tenue" }, "Cargando…")));
-  sb.from("lead_eventos").select("tipo,detalle,at").eq("lead_id", l.id).order("at", { ascending: false }).then(({ data, error }) => {
-    if (error) { historial.replaceChildren(h("li", {}, "No se pudo cargar el historial.")); return; }
-    const filas = (data || []).map((e) => h("li", {}, h("b", {}, textoEvento(e)), h("small", {}, fDiaHora(e.at))));
-    filas.push(h("li", {}, h("b", {}, "Primer mensaje a Beto"), h("small", {}, fDiaHora(l.primer_mensaje))));
-    historial.replaceChildren(...filas);
-  });
+  const leer = async () => {
+    const { data, error } = await sb.from("lead_eventos").select("tipo,detalle,at").eq("lead_id", l.id).order("at", { ascending: false }); if (error) throw error;
+    return [...data.map((e) => ({ t: textoEvento(e), en: fDiaHora(e.at) })), { t: "Primer mensaje a Beto", en: fDiaHora(l.primer_mensaje) }];
+  };
   const dato = (k, v) => v ? h("div", {}, h("dt", {}, k), h("dd", {}, v)) : null;
   return [
-    h("p", { class: "miga" }, h("a", { href: "#leads" }, "‹ Leads de Beto")),
-    h("header", { class: "cab" }, h("div", {}, h("h1", {}, nombreDe(l)), h("p", { class: "sub" }, [l.empresa, l.servicio].filter(Boolean).join(" · ") || "Sin servicio registrado")), chip(sig.e, sig.t)),
-    h("div", { class: "fila enlaces-cab" }, enlaces, sinEnlaces),
+    migaFicha("leads", "Leads de Beto", "lead", ui.orden, l.id),
+    cabeceraPersona(nombreDe(l), [l.empresa, l.servicio].filter(Boolean).join(" · ") || "Sin servicio registrado", chip(sig.e, sig.t), [l.celular && copiable(l.celular, "el celular", "Cel."), l.zona && h("span", {}, l.zona)], [...enlaces, sinEnlaces]),
     h("div", { class: "ficha" },
       h("div", {},
         h("section", { class: "panel" }, h("h2", {}, "Qué sigue"), acciones),
@@ -177,12 +175,11 @@ function vLead(id) {
             dato("Personal", s.empleados && `${s.empleados} ${s.empleados === 1 ? "persona" : "personas"}${s.dias ? ` · ${s.dias} ${s.dias === 1 ? "día" : "días"}` : ""}`), dato("Total", s.total != null && pesos(s.total))))
             : [h("p", { class: "detalle" }, "Todavía no hay una solicitud con este celular en 00 Cotizaciones."),
                l.link_solicitud && h("p", { class: "detalle" }, `Use "Formulario prellenado" arriba: abre el formulario con lo que el cliente le contó a Beto.`)]),
-        h("section", { class: "panel" }, h("h2", {}, "Historial"), historial)),
-      h("aside", { class: "lado" }, h("h2", {}, "Lo que registró Beto"),
-        h("dl", {}, dato("Clasificación", CATEGORIAS[l.categoria] || l.categoria), dato("Celular", l.celular), dato("Servicio", l.servicio), dato("Zona", l.zona), dato("Tamaño", l.magnitud),
+      ),
+      h("aside", { class: "lado" }, actividad("lead" + l.id, leer), h("section", { class: "tarjeta" }, h("h2", {}, "Lo que registró Beto"),
+        h("dl", { class: "corta" }, dato("Clasificación", CATEGORIAS[l.categoria] || l.categoria), dato("Servicio", l.servicio), dato("Zona", l.zona), dato("Tamaño", l.magnitud),
           dato("Primer mensaje", fDiaHora(l.primer_mensaje)), dato("Último mensaje", fDiaHora(l.ultimo_mensaje)), dato("Aviso al asesor", l.aviso_at && fDiaHora(l.aviso_at)), dato("Código del lead", l.codigo_beto),
-          dato("Último texto", l.ultimo_texto)),
-      )),
+          dato("Último texto", l.ultimo_texto))))),
   ];
 }
 function textoEvento(e) {
@@ -194,6 +191,13 @@ function textoEvento(e) {
 function vSolicitudes() {
   const q = norm(ui.buscarSol);
   const lista = datos.sols.filter((s) => enPeriodo(s.recibida, ui.periodoSol) && (!q || norm([s.sol, s.cot, s.contacto, s.empresa, s.ciudad, s.celular].join(" ")).includes(q)));
+  const cuerpo = h("tbody"), mas = porTandas(cuerpo, lista, (s) => h("tr", {},
+    h("td", { class: "h" }, s.cot || "Sin cotización", h("small", {}, s.sol)),
+    h("td", { class: "h" }, fDia(s.recibida), h("small", {}, hace(diasDesde(s.recibida)))),
+    h("td", {}, s.contacto || "—", h("small", {}, s.empresa || "")),
+    h("td", {}, s.tipo_servicio || "—", h("small", {}, s.ciudad || "")),
+    h("td", { class: "num h" }, pesos(s.total)),
+    h("td", {}, s.lead_id ? h("a", { href: "#lead=" + s.lead_id }, "Ver lead") : h("span", { class: "tenue" }, "No"))));
   const total = lista.reduce((a, s) => a + (Number(s.total) || 0), 0), deBeto = lista.filter((s) => s.lead_id).length;
   return [
     h("header", { class: "cab" }, h("div", {}, h("h1", {}, "Solicitudes"), h("p", { class: "sub" }, "Las que llegan por el formulario de 00 Cotizaciones. Se unen al lead de Beto por el celular."))),
@@ -202,14 +206,8 @@ function vSolicitudes() {
       h("div", { class: "barra-der" }, buscador(ui.buscarSol, "Buscar SOL, COT, contacto o empresa", refocar((v) => { ui.buscarSol = v; pintar(); })), selPeriodo(ui.periodoSol, (v) => { ui.periodoSol = v; pintar(); }))),
     h("div", { class: "tabla-envoltura" }, lista.length ? h("table", { class: "tabla" },
       h("thead", {}, h("tr", {}, ["Cotización", "Recibida", "Contacto", "Servicio", h("span", { class: "num" }, "Total"), "Lead de Beto"].map((x) => h("th", x.nodeType ? { class: "num" } : {}, x)))),
-      h("tbody", {}, lista.map((s) => h("tr", {},
-        h("td", { class: "h" }, s.cot || "Sin cotización", h("small", {}, s.sol)),
-        h("td", { class: "h" }, fDia(s.recibida), h("small", {}, hace(diasDesde(s.recibida)))),
-        h("td", {}, s.contacto || "—", h("small", {}, s.empresa || "")),
-        h("td", {}, s.tipo_servicio || "—", h("small", {}, s.ciudad || "")),
-        h("td", { class: "num h" }, pesos(s.total)),
-        h("td", {}, s.lead_id ? h("a", { href: "#lead=" + s.lead_id }, "Ver lead") : h("span", { class: "tenue" }, "No"))))))
-      : h("div", { class: "vacio" }, h("b", {}, "Sin solicitudes"), q ? "Pruebe con otra palabra o amplíe el periodo." : "Amplíe el periodo.")),
+      cuerpo)
+      : h("div", { class: "vacio" }, h("b", {}, "Sin solicitudes"), q ? "Pruebe con otra palabra o amplíe el periodo." : "Amplíe el periodo.")), mas,
   ];
 }
 

@@ -1,0 +1,190 @@
+/* Fichas, listas compactas y menú plegable (1-ene-2027). Va después de las demás hojas y conserva su mundo visual. */
+
+/* Densidad: la lista es el trabajo; lo demás es contexto */
+.app{grid-template-columns:232px minmax(0,1fr)}
+.nav{padding:14px 10px 10px}
+.nav-cab{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:0 0 12px 8px}
+.nav .nav-cab .logo{margin:0;height:36px}
+.nav-cab .icono-btn{width:36px;height:36px;color:var(--suave)}
+.buscar-btn{min-height:38px;margin-bottom:12px}
+.nav-item{min-height:38px}
+.main{padding:20px 28px 56px;max-width:1520px}
+.cab{margin-bottom:14px}
+.tabla-envoltura{padding:0 8px}
+.tabla th{padding:10px 12px 8px}
+.tabla td{padding:8px 12px;line-height:1.35}
+.tabla .acciones .btn{min-height:34px}
+.panel{padding:18px 20px;margin-bottom:14px;box-shadow:0 1px 2px rgba(27,26,46,.06)}
+.panel h2{font-size:16px;margin-bottom:10px;text-wrap:balance}
+.barra-der input[type=search]{width:260px;max-width:100%;min-height:38px}
+.barra-der select{min-height:38px}
+
+/* Filtros y pestañas: un solo control agrupado */
+.filtros{gap:2px;padding:3px;border-radius:11px;background:#E7EAF1}
+.filtro{min-height:34px;padding:0 12px;border-radius:8px;background:none;box-shadow:none}
+.filtro[aria-pressed=true]{background:var(--papel);color:var(--azul-osc);box-shadow:0 1px 3px rgba(27,26,46,.14)}
+.filtro[aria-pressed=true] b{color:var(--azul-osc)}
+@media (hover:hover) and (pointer:fine){.filtro[aria-pressed=false]:hover{background:rgba(255,255,255,.55)}}
+.pestanas{display:inline-flex;margin-bottom:12px}
+
+/* Etapas de la lista: dos renglones */
+.franja{margin-bottom:14px}
+.franja button{min-height:62px;padding:9px 12px;gap:0;justify-content:flex-start;font-size:12.5px;line-height:1.25}
+.franja b{display:flex;align-items:baseline;gap:6px;font-size:18px;white-space:nowrap}
+.franja small{margin:0;font-size:12px}
+
+/* Cabecera de la ficha */
+.miga{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:36px;margin-bottom:8px}
+.miga a{display:inline-flex;align-items:center;gap:4px}
+.miga .ico{width:18px;height:18px}
+.vecinas{display:flex;align-items:center;gap:6px;color:var(--suave);font-size:13px;font-variant-numeric:tabular-nums}
+.vecinas span:first-child{margin-right:4px}
+.paso-ficha{display:inline-grid!important;place-items:center;width:36px;height:36px;border-radius:9px;background:var(--papel);box-shadow:inset 0 0 0 1px var(--linea);transition:background-color 150ms ease,transform 160ms var(--ease-out)}
+.paso-ficha[aria-disabled]{color:#B4B7C6}
+a.paso-ficha:active{transform:scale(.97)}
+@media (hover:hover) and (pointer:fine){a.paso-ficha:hover{background:#E8F1F9}}
+.persona{display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:14px 16px;padding:16px 20px;margin-bottom:12px;background:var(--papel);border-radius:14px;box-shadow:0 1px 2px rgba(27,26,46,.06)}
+.avatar.grande{width:48px;height:48px;font-size:17px;background:#E8F1F9;color:var(--azul-osc)}
+.persona-nombre{display:flex;align-items:center;flex-wrap:wrap;gap:4px 12px}
+.persona-nombre .estado{align-self:center;white-space:normal}
+.persona-datos{display:flex;align-items:center;flex-wrap:wrap;gap:2px 16px;margin-top:4px;color:#33354A;font-size:14px}
+.copiable{display:inline-flex;align-items:center;gap:6px;min-height:28px;padding:0 6px;margin-left:-6px;border:0;border-radius:7px;background:none;font:inherit;color:inherit;font-variant-numeric:tabular-nums;cursor:pointer;transition:background-color 150ms ease}
+.copiable small{color:var(--suave);font-size:13px}
+.copiable .ico{width:15px;height:15px;color:var(--suave)}
+@media (hover:hover) and (pointer:fine){.copiable:hover{background:#EEF1F6}}
+
+/* Etapas de la ficha: una línea */
+.linea{margin-bottom:14px;padding:12px 10px;background:var(--papel);border-radius:14px;box-shadow:0 1px 2px rgba(27,26,46,.06)}
+.linea ol{list-style:none;padding:0;display:grid;grid-template-columns:repeat(8,minmax(0,1fr))}
+.linea li{position:relative}
+.linea li+li::before{content:"";position:absolute;top:17px;right:calc(50% + 20px);left:calc(-50% + 20px);height:2px;background:var(--linea)}
+.linea li[data-e=hecho]+li::before{background:#A9D3BC}
+.linea button,.linea-i{display:flex;flex-direction:column;align-items:center;gap:4px;width:100%;padding:4px 2px;border:0;border-radius:10px;background:none;font:inherit;font-size:13px;color:var(--suave);text-align:center}
+.linea button{color:var(--tinta);cursor:pointer}
+.linea button[aria-expanded=true]{background:#EEF1F6}
+@media (hover:hover) and (pointer:fine){.linea button:hover{background:#F3F5FA}}
+.linea .marca-paso{background:var(--papel)}
+.linea [data-e=hecho] .marca-paso{background:var(--ok-bg);border-color:transparent;color:var(--ok)}
+.linea [data-e=actual] .marca-paso{background:var(--azul);border-color:var(--azul);color:#fff}
+.linea [data-e=actual] .linea-t{color:var(--azul-osc);font-weight:700}
+.linea-d{margin:10px 10px 0;padding-top:10px;border-top:1px solid var(--linea)}
+
+/* Trabajo de la etapa */
+.paso.panel{display:block;padding:18px 20px;border-bottom:0}
+.paso-cab{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;margin-bottom:12px}
+.paso-cab h2{margin:0;line-height:1.3;font-size:17px}
+.paso-cab .enlace{flex:none}
+.paso .trabajo{margin-top:0;gap:14px}
+.mensaje-clara textarea{min-height:150px;field-sizing:content;max-height:340px}
+.trabajo>.fila:last-child{padding-top:14px;border-top:1px solid var(--linea)}
+.cierre{margin-left:auto}.cierre .perder{flex-wrap:wrap}.cierre .perder select{flex:1 1 180px}
+.dotacion{gap:12px}.panel.dotacion h2{margin:0}
+
+/* Costado: actividad y datos siempre a la vista */
+.ficha{grid-template-columns:minmax(0,1fr) 300px;gap:14px}
+.lado{display:grid;gap:12px;padding:0;background:none;box-shadow:none;border-radius:0;top:14px;max-height:calc(100dvh - 28px);overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin;scrollbar-color:#CDD1DD transparent}
+.tarjeta{padding:16px 18px;background:var(--papel);border-radius:14px;box-shadow:0 1px 2px rgba(27,26,46,.06)}
+.tarjeta h2{font-size:15px;margin-bottom:10px}
+.tarjeta h3{font-size:13px;margin:14px 0 8px}
+.corta{gap:7px;font-size:14px}
+.corta div{display:flex;justify-content:space-between;gap:14px}
+.corta dt{flex:none;max-width:50%;font-size:13px;font-weight:400;line-height:1.5}
+.corta dd{text-align:right;min-width:0}
+.actividad{list-style:none;padding:0;font-size:14px;line-height:1.35}
+.actividad li:not(.hueso){position:relative;display:grid;gap:1px;padding:0 0 12px 18px}
+.actividad li:not(.hueso)::before{content:"";position:absolute;left:0;top:5px;width:8px;height:8px;border-radius:50%;background:#B9CFE2}
+.actividad li:not(.hueso):first-child::before{background:var(--azul)}
+.actividad li:not(.hueso):not(:last-child)::after{content:"";position:absolute;left:3.5px;top:16px;bottom:-2px;width:1px;background:var(--linea)}
+.actividad span,.actividad small{color:var(--suave);font-size:13px}
+.tarjeta .enlace{min-height:32px}
+
+/* Inicio: las áreas lado a lado */
+.bandejas{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,420px),1fr));gap:20px;align-items:start}
+.bandeja{max-width:none;margin:0;min-width:0}
+.tarea-fila{padding:10px 12px}
+
+/* Mientras llegan los datos */
+.huesos{padding:8px 14px}
+.hueso{height:38px;margin:8px 0;border-radius:8px;background:#EBEEF4;animation:respira 1.4s ease-in-out infinite alternate}
+@keyframes respira{to{opacity:.5}}
+
+/* Menú plegado */
+.nav-item{position:relative}
+@media (min-width:761px){
+  body[data-plegado] .app{grid-template-columns:64px minmax(0,1fr)}
+  body[data-plegado] .nav{padding-inline:10px}
+  body[data-plegado] .nav-cab{margin-left:0;justify-content:center}
+  body[data-plegado] :is(.nav-cab .logo,.buscar-btn span,.buscar-btn kbd,.nav-item .txt,.grupo-cab,.usuario-txt,.usuario .chev){display:none}
+  body[data-plegado] .buscar-btn,body[data-plegado] .nav-item{justify-content:center;padding:0}
+  body[data-plegado] .nav-item .cnt{position:absolute;top:1px;right:0;padding:0 5px;font-size:11px}
+  body[data-plegado] .grupo+.grupo{border-top:1px solid var(--linea);padding-top:8px}
+  body[data-plegado] .usuario-btn{padding:4px;justify-content:center}
+  body[data-plegado] .menu-usuario{right:auto;width:250px}
+}
+@media (max-width:1180px){.ficha{grid-template-columns:minmax(0,1fr) 264px}.persona{grid-template-columns:auto minmax(0,1fr)}.persona-acc{grid-column:1/-1}}
+@media (max-width:980px){.ficha{grid-template-columns:minmax(0,1fr)}.lado{max-height:none;overflow:visible}}
+@media (max-width:760px){
+  .app{display:block}
+  #b-plegar{display:none}
+  .nav-item{min-height:46px}
+  .main{padding:12px 12px 40px}
+  .persona{padding:14px;gap:12px}
+  .avatar.grande{width:42px;height:42px;font-size:15px}
+  .copiable,.miga a{min-height:44px}
+  .paso-ficha{width:44px;height:44px}
+  .filtros{max-width:100%;flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none}
+  .filtro{flex:none;min-height:42px}
+  .linea ol{grid-template-columns:repeat(8,minmax(0,1fr))}
+  .linea-t{display:none}
+  .linea [data-e=actual] .linea-t{display:block;position:absolute;top:40px;left:50%;transform:translateX(-50%);white-space:nowrap}
+  .linea li:first-child[data-e=actual] .linea-t{left:4px;transform:none}
+  .linea li:last-child[data-e=actual] .linea-t{left:auto;right:4px;transform:none}
+  .linea{padding-bottom:30px}
+  .linea li+li::before{right:calc(50% + 16px);left:calc(-50% + 16px)}
+  .paso.panel,.panel{padding:16px 14px}
+  .paso-cab{flex-direction:column;gap:2px}
+  .btn.chico,.cierre .perder select{min-height:44px}
+  .tarjeta .enlace{min-height:44px}
+}
+@media (prefers-reduced-motion:reduce){.hueso{animation:none}.paso-ficha{transition:none}a.paso-ficha:active{transform:none}}
+
+/* Tablas: una fila, dos renglones como máximo */
+.tabla td{vertical-align:middle}
+@media (min-width:761px){.tabla td>.estado+small{display:inline-block;margin:0 0 0 10px;vertical-align:middle}.tabla .estado{vertical-align:middle}}
+.tf-det{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.trabajo .rejilla{grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr));gap:14px;align-items:end}
+
+/* Pendientes: la decisión queda al frente de cada marca */
+@media (min-width:1100px){
+  .pend{grid-template-columns:136px 230px minmax(0,1fr) auto;align-items:center;gap:8px 16px;padding:12px 16px}
+  .pend .acc{grid-column:4;grid-row:1;justify-content:flex-end;max-width:420px}
+  .pend .form-inline,.pend .fotos{grid-column:2/-1}
+}
+@media (max-width:760px){
+  .tf-det{white-space:normal}
+  .cab .barra-der{width:100%}
+  .cab .barra-der input[type=search]{flex:1;width:auto;min-width:0;min-height:44px}
+  /* Programación en el celular: cada fila es un bloque, sin deslizar de lado */
+  .vista .tabla,.vista .tabla tbody{display:block}
+  .vista .tabla thead{display:none}
+  .vista .tabla tr{display:flex;flex-wrap:wrap;align-items:center;gap:3px 14px;padding:12px 6px;border-bottom:1px solid var(--linea)}
+  .vista .tabla tr:last-child{border-bottom:0}
+  .vista .tabla td{display:block;padding:0;border:0;text-align:left}
+  .vista .tabla td:first-child,.vista .tabla td.acciones{width:100%}
+  .vista .tabla td.acciones{display:flex;gap:8px;margin-top:8px}
+  .vista .tabla td.acciones .btn{margin:0;min-height:44px}
+  .vista .tabla td:empty{display:none}
+  #j-cuerpo td:nth-child(2){width:100%;color:var(--suave)}
+  #j-cuerpo td:nth-child(1){font-weight:700}
+  #j-cuerpo td:nth-child(3)::before{content:"Entrada "}#j-cuerpo td:nth-child(4)::before{content:"Salida "}
+  #emp-cuerpo td:nth-child(3),#emp-cuerpo td:nth-child(4){display:none}
+  #emp-cuerpo td:nth-child(2)::before{content:"C.C. "}
+  #centro-cuerpo td:nth-child(3){width:100%;color:var(--suave)}
+  #centro-cuerpo td:nth-child(5)::before{content:"Radio "}
+}
+.pend>.estado{align-self:center}
+@media (min-width:1100px){.tabla .nombre{white-space:nowrap}}
+@media (max-width:760px){.barra .barra-der input[type=search]{width:100%;min-height:44px}.barra .barra-der select{min-height:44px}.pend>.estado{align-self:start}}
+@media (min-width:761px){.por-etapa td>.estado+small{display:block;margin:3px 0 0}.por-etapa :is(td,th):not(.marcar){padding-inline:8px}}
+.franja button{padding-inline:9px}.franja b{gap:4px}.franja small{font-size:11px}
+@media (min-width:761px){.ancha{min-width:136px}}
