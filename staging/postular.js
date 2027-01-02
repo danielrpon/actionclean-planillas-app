@@ -29,7 +29,8 @@
   const PASOS = [
     { titulo: "Solicitud de empleo", sub: "Toma unos 5 minutos. No tiene ningún costo.", campos: [
       { tipo: "privacidad" },
-      C("autoriza", "Autorizo a Action Clean a usar mis datos para este proceso de selección."),
+      C("autoriza", "Autorizo a Action Clean S.A.S. a usar mis datos para evaluar mi solicitud, verificar mis referencias y contactarme en este proceso de selección."),
+      C("aut_consultas", "Autorizo a Action Clean S.A.S. a consultar con mi documento mis antecedentes en las páginas de la Policía Nacional, la Procuraduría y la Contraloría, solo para este proceso de selección. Un registro no me descarta automáticamente y puedo explicar mi caso.", { opcional: true }),
       C("aut_cliente", "También autorizo compartir mi nombre, documento y experiencia con el cliente donde trabajaría, si él debe aprobarme.", { opcional: true }),
       C("aut_futuras", "También autorizo guardar mi solicitud para otras vacantes.", { opcional: true })] },
     { titulo: "Tus datos", campos: [
@@ -68,7 +69,7 @@
     const id = "c" + ++n;
     if (c.tipo === "privacidad") return h("div", { class: "privacidad" },
       h("p", {}, "Action Clean S.A.S. (NIT 900.078.033-3) usa estos datos para evaluar tu solicitud y, si continúas, para tu vinculación."),
-      h("ul", {}, h("li", {}, "No te pedimos datos de salud, familia ni cuenta bancaria en este formulario."), h("li", {}, "Puedes conocer, corregir o pedir que borremos tus datos escribiendo a contacto@actionclean.co.")));
+      h("ul", {}, h("li", {}, "El proceso incluye un cuestionario que se califica con puntajes fijos. Recursos Humanos revisa el resultado antes de cerrar tu proceso."), h("li", {}, "No te pedimos datos de salud, familia ni cuenta bancaria en este formulario."), h("li", {}, "Puedes conocer, corregir o pedir que borremos tus datos escribiendo a contacto@actionclean.co.")));
     const pinta = (...x) => { const el = h(...x); el.dataset.campo = c.k; return el; };
     if (c.tipo === "texto") return pinta("label", { class: "campo" }, etiqueta(c), c.ayuda && h("span", { class: "ayuda" }, c.ayuda),
       h("input", { id, type: "text", inputmode: c.teclado?.(), autocomplete: c.auto || "off", maxlength: c.max, value: r[c.k] || "", oninput: (e) => { r[c.k] = e.target.value; limpiarMal(e.target); } }));

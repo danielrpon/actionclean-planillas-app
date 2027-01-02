@@ -36,3 +36,16 @@ fieldset .ayuda{color:var(--suave);font-size:15px;margin-top:2px}
 .otro-trabajo{margin-top:20px;border-top:1px solid var(--linea)}
 .otro-trabajo summary{display:flex;align-items:center;min-height:56px;font-weight:700;color:var(--azul);cursor:pointer}
 .otro-trabajo fieldset{margin-top:4px}
+/* Certificados (proceso.html) */
+.doc{border:1.5px solid #CDD1DD;border-radius:12px;padding:14px;margin-top:12px}
+.doc h2{font-size:17px;line-height:1.3}
+.doc p{font-size:15px;color:var(--suave);margin-top:4px}
+.doc .hecho{color:var(--ok);font-weight:700}
+.doc .repetir,.doc .mal{color:var(--mal);font-weight:600}
+.doc .subir{display:flex;align-items:center;justify-content:center;min-height:56px;margin-top:12px;border-radius:12px;border:1.5px solid var(--azul);color:var(--azul);font-weight:700;font-size:17px;cursor:pointer}
+.doc .subir:has(:focus-visible){outline:3px solid var(--cian);outline-offset:2px}
+.doc .subir[aria-disabled=true]{opacity:.6;cursor:default}
+.doc .subir input{position:absolute;width:1px;height:1px;opacity:0}
+.doc .opcion{margin-top:10px}
+.doc a{color:var(--azul);font-weight:600}
+#form .subtitulo{font-size:18px;margin-top:28px}
