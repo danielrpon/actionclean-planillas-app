@@ -27,7 +27,7 @@ fieldset .ayuda{color:var(--suave);font-size:15px;margin-top:2px}
 [data-mal] .opcion,[data-mal] input:not([type=radio]):not([type=checkbox]),[data-mal] select{border-color:var(--mal)}
 .mal{color:var(--mal);font-weight:600;font-size:15px;margin-top:6px}
 .privacidad{margin-top:16px;display:grid;gap:12px;font-size:17px}
-.privacidad ul{padding-left:20px;display:grid;gap:6px}
+.privacidad :is(ul,ol){padding-left:20px;display:grid;gap:6px}
 .privacidad a{color:var(--azul)}
 .codigo{font-size:32px;font-weight:700;letter-spacing:-.01em;font-variant-numeric:tabular-nums;margin-top:8px}
 #f-error{text-align:center}

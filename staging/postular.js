@@ -4,9 +4,9 @@
 (() => {
   const API = "https://yunevkubrndtccgocwfg.supabase.co/functions/v1/seleccion";
   const $ = (id) => document.getElementById(id);
-  const token = location.hash.slice(1), LLAVE = "ac-solicitud";
+  const token = location.hash.slice(1), LLAVE = "ac-solicitud-2";
   let paso = 0, archivo = null, alReintentar = null, enviando = false, terminado = false;
-  const r = { disponibilidad: [], lugares: [], maquinas: [], certificados: [], trabajos: [{}, {}] };
+  const r = { cargo: [], transporte: [], disponibilidad: [], lugares: [], maquinas: [], certificados: [], trabajos: [{}, {}] };
 
   function h(tag, attrs = {}, ...hijos) {
     const el = document.createElement(tag);
@@ -29,10 +29,8 @@
   const PASOS = [
     { titulo: "Solicitud de empleo", sub: "Toma unos 5 minutos. No tiene ningún costo.", campos: [
       { tipo: "privacidad" },
-      C("autoriza", "Autorizo a Action Clean S.A.S. a usar mis datos para evaluar mi solicitud, verificar mis referencias y contactarme en este proceso de selección."),
-      C("aut_consultas", "Autorizo a Action Clean S.A.S. a consultar con mi documento mis antecedentes en las páginas de la Policía Nacional, la Procuraduría y la Contraloría, solo para este proceso de selección. Un registro no me descarta automáticamente y puedo explicar mi caso.", { opcional: true }),
-      C("aut_cliente", "También autorizo compartir mi nombre, documento y experiencia con el cliente donde trabajaría, si él debe aprobarme.", { opcional: true }),
-      C("aut_futuras", "También autorizo guardar mi solicitud para otras vacantes.", { opcional: true })] },
+      C("autoriza", "Autorizo a Action Clean S.A.S. a usar mis datos para estos tres fines."),
+      C("aut_futuras", "También pueden guardar mi solicitud para otras vacantes (opcional).", { opcional: true })] },
     { titulo: "Tus datos", campos: [
       T("nombres", "Nombres", { auto: "given-name", max: 80 }), T("apellidos", "Apellidos", { auto: "family-name", max: 80 }),
       { k: "tipo_doc", t: "Tipo de documento", tipo: "lista", ops: [["CC", "Cédula de ciudadanía"], ["CE", "Cédula de extranjería"], ["PPT", "Permiso por protección temporal"], ["PA", "Pasaporte"]], mal: "Elige el tipo de documento." },
@@ -42,12 +40,12 @@
       T("municipio", "Municipio donde vives", { max: 60 }), T("barrio", "Barrio o vereda", { max: 80 }),
       C("mayor_edad", "Tengo 18 años o más.")] },
     { titulo: "El trabajo que buscas", campos: [
-      U("cargo", "¿En qué te gustaría trabajar?", [["aseo", "Aseo general"], ["aseo_hospitalario", "Aseo hospitalario"], ["cafeteria", "Cafetería o cocina"], ["jardineria", "Jardinería"], ["piscinas", "Piscinas"], ["alturas", "Trabajo en alturas"], ["mantenimiento", "Mantenimiento"]]),
+      V("cargo", "¿En qué te gustaría trabajar?", [["aseo", "Aseo general"], ["aseo_hospitalario", "Aseo hospitalario"], ["cafeteria", "Cafetería o cocina"], ["jardineria", "Jardinería"], ["piscinas", "Piscinas"], ["alturas", "Trabajo en alturas"], ["mantenimiento", "Mantenimiento"]], { opcional: false, ayuda: "Puedes marcar varios." }),
       V("disponibilidad", "¿Qué horarios te sirven?", [["completo", "Tiempo completo"], ["medio", "Medio tiempo"], ["fines_semana", "Fines de semana"], ["noches", "Noches"], ["por_dias", "Turnos por días"]], { opcional: false, ayuda: "Puedes marcar varios." }),
       U("desde", "¿Desde cuándo puedes empezar?", [["inmediata", "De inmediato"], ["quince_dias", "En unos 15 días"], ["un_mes", "En un mes o más"]]),
-      U("transporte", "¿Cómo te movilizas?", [["publico", "Transporte público"], ["moto", "Moto"], ["carro", "Carro"], ["bicicleta", "Bicicleta"], ["a_pie", "A pie"]])] },
+      V("transporte", "¿Cómo te movilizas?", [["publico", "Transporte público"], ["moto", "Moto"], ["carro", "Carro"], ["bicicleta", "Bicicleta"], ["a_pie", "A pie"]], { opcional: false, ayuda: "Puedes marcar varios." })] },
     { titulo: "Tu experiencia", campos: [
-      U("experiencia", "¿Cuánta experiencia tienes en aseo o en el trabajo que elegiste?", [["ninguna", "Todavía no tengo"], ["menos_1", "Menos de 1 año"], ["1_a_3", "Entre 1 y 3 años"], ["mas_3", "Más de 3 años"]]),
+      U("experiencia", "¿Cuánta experiencia tienes en aseo o en lo que elegiste?", [["ninguna", "Todavía no tengo"], ["menos_1", "Menos de 1 año"], ["1_a_3", "Entre 1 y 3 años"], ["mas_3", "Más de 3 años"]]),
       V("lugares", "¿Dónde has trabajado?", LUGARES, { si: () => r.experiencia !== "ninguna" }),
       V("maquinas", "¿Qué máquinas sabes manejar?", [["aspiradora", "Aspiradora"], ["lavatapetes", "Lavatapetes"], ["hidrolavadora", "Hidrolavadora"], ["brilladora", "Brilladora"], ["guadanadora", "Guadañadora"]]),
       V("certificados", "¿Qué certificados tienes?", [["aseo_hospitalario", "Aseo hospitalario o especializado"], ["alimentos", "Manipulación de alimentos"], ["residuos", "Manejo de residuos"], ["alturas", "Trabajo en alturas"], ["piscinas", "Mantenimiento de piscinas"], ["jardineria", "Jardinería"]]),
@@ -68,7 +66,9 @@
   function campo(c) {
     const id = "c" + ++n;
     if (c.tipo === "privacidad") return h("div", { class: "privacidad" },
-      h("p", {}, "Action Clean S.A.S. (NIT 900.078.033-3) usa estos datos para evaluar tu solicitud y, si continúas, para tu vinculación."),
+      h("p", {}, "Action Clean S.A.S. (NIT 900.078.033-3) necesita tu autorización para:"),
+      h("ol", {}, h("li", {}, "Evaluar tu solicitud, verificar tus referencias y contactarte."), h("li", {}, "Consultar tus antecedentes en las páginas de la Policía Nacional, la Procuraduría y la Contraloría. Un registro no te descarta automáticamente y puedes explicar tu caso."), h("li", {}, "Compartir tu nombre, documento y experiencia con el cliente donde trabajarías, solo si él debe aprobarte.")),
+      h("p", {}, "Ten en cuenta:"),
       h("ul", {}, h("li", {}, "El proceso incluye un cuestionario que se califica con puntajes fijos. Recursos Humanos revisa el resultado antes de cerrar tu proceso."), h("li", {}, "No te pedimos datos de salud, familia ni cuenta bancaria en este formulario."), h("li", {}, "Puedes conocer, corregir o pedir que borremos tus datos escribiendo a contacto@actionclean.co.")));
     const pinta = (...x) => { const el = h(...x); el.dataset.campo = c.k; return el; };
     if (c.tipo === "texto") return pinta("label", { class: "campo" }, etiqueta(c), c.ayuda && h("span", { class: "ayuda" }, c.ayuda),

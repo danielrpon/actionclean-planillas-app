@@ -33,6 +33,7 @@ const TXT = {
   examen: { apta: "Apta", restricciones: "Apta con restricciones", no_apta: "No apta" },
 };
 const ERRORES = { sin_permiso: "Su cuenta no tiene permiso para esto.", etapa_cambio: "Esta solicitud ya cambió de etapa. Se actualizó la pantalla.", fecha_invalida: "Elija una fecha desde mañana.", dia_invalido: "Las entrevistas son los miércoles. Si es festivo, el jueves.", sin_cupo: "Ese día ya tiene 10 personas. Elija otro miércoles.", modalidad_requerida: "Elija si es presencial o virtual.", lugar_requerido: "Escriba el lugar o el enlace.", sin_cita: "Primero guarde la cita.", notas_requeridas: "Falta calificar una de las cuatro preguntas.", razon_requerida: "Escriba la razón para continuar.", sin_respuestas: "La persona no ha respondido el cuestionario.", sin_autorizacion_consultas: "La persona no ha autorizado las consultas. Puede hacerlo en el enlace de certificados.", certificados_incompletos: "Falta un certificado que se lea bien. Devuelva la etapa para pedirlo.", cliente_requerido: "Escriba el nombre del cliente.", sin_autorizacion_cliente: "La persona no autorizó compartir sus datos con el cliente. Pídale la autorización antes.", restriccion_sin_revisar: "SST debe revisar las restricciones antes de continuar.", examen_invalido: "Elija el concepto del examen.", motivo_requerido: "Elija el motivo." };
+const cargos = (s) => s.cargo.split(",").map((c) => TXT.cargo[c]).join(", ");
 const errorTexto = (e) => { const m = (e && e.message) || ""; for (const [k, v] of Object.entries(ERRORES)) if (m.includes(k)) return v; return "No se pudo guardar. Intente de nuevo."; };
 const ui = { filtro: "hacer", etapa: "", buscar: "" };
 let filas = [], falla = false, enlaceNuevo = null, cupos = {};
@@ -100,8 +101,8 @@ async function cargar() {
   cupos = Object.fromEntries((c.data || []).map((x) => [x.dia, x.ocupados]));
   filas = a.data; for (const s of filas) { s._arch = b.data.filter((x) => x.solicitud_id === s.id); s._sig = siguiente(s); }
 }
-const tareas = () => filas.filter((s) => s._sig.lista === "hacer").map((s) => ({ k: "aspirantes", e: s._sig.e, titulo: nombre(s), accion: s._sig.t, ruta: "aspirante=" + s.id, detalle: `${TXT.cargo[s.cargo]} · ${s.codigo} · ${s._sig.limite ? plazo(s._sig.limite) : ""}` }));
-const buscables = () => filas.map((s) => ({ g: "Aspirantes", t: nombre(s), d: `${TXT.cargo[s.cargo]} · ${s.codigo}`, k: [s.documento, s.celular, s.municipio].join(" "), ruta: "aspirante=" + s.id }));
+const tareas = () => filas.filter((s) => s._sig.lista === "hacer").map((s) => ({ k: "aspirantes", e: s._sig.e, titulo: nombre(s), accion: s._sig.t, ruta: "aspirante=" + s.id, detalle: `${cargos(s)} · ${s.codigo} · ${s._sig.limite ? plazo(s._sig.limite) : ""}` }));
+const buscables = () => filas.map((s) => ({ g: "Aspirantes", t: nombre(s), d: `${cargos(s)} · ${s.codigo}`, k: [s.documento, s.celular, s.municipio].join(" "), ruta: "aspirante=" + s.id }));
 const fSolo = (d) => fmt(d + "T12:00:00-05:00", { weekday: "short", day: "numeric", month: "short" });
 function plazo(d) { const hoy = diaBog(Date.now()); return d < hoy ? `venció el ${fSolo(d)}` : d === hoy ? "vence hoy" : `hasta el ${fSolo(d)}`; }
 const pintar = () => Intranet.pintar();
@@ -127,7 +128,7 @@ function vLista() {
     h("div", { class: "tabla-envoltura" }, ver.length ? h("table", { class: "tabla clic" }, h("thead", {}, h("tr", {}, ["Persona", "Cargo", "Recibida", "Etapa", "Qué sigue"].map((x) => h("th", {}, x)))),
       h("tbody", {}, ver.map((s) => h("tr", { onclick: () => Intranet.ir("aspirante=" + s.id) },
         h("td", {}, h("a", { href: "#aspirante=" + s.id, class: "nombre", onclick: (ev) => ev.stopPropagation() }, nombre(s)), h("small", {}, s.codigo)),
-        h("td", {}, TXT.cargo[s.cargo], h("small", {}, s.municipio)), h("td", { class: "h" }, fDia(s.recibida_en), h("small", {}, hace(s.recibida_en))),
+        h("td", {}, cargos(s), h("small", {}, s.municipio)), h("td", { class: "h" }, fDia(s.recibida_en), h("small", {}, hace(s.recibida_en))),
         h("td", {}, NOMBRE_ETAPA[s.etapa], h("small", {}, `Etapa ${ETAPAS.findIndex((x) => x[0] === s.etapa) + 1} de ${ETAPAS.length}`)), h("td", {}, chip(s._sig.e, s._sig.t), s._sig.limite && h("small", {}, `${s._sig.quien}, ${plazo(s._sig.limite)}`))))))
       : h("div", { class: "vacio" }, h("b", {}, q || ui.etapa ? "Sin resultados" : vacio[0]), q || ui.etapa ? "Pruebe con otra palabra o con todas las etapas." : vacio[1])),
   ];
@@ -279,7 +280,7 @@ function vFicha(id) {
   const hist = h("ol", { class: "historial" }, h("li", {}, h("span", { class: "tenue" }, "Cargando…")));
   sb.from("sel_eventos").select("etapa,accion,detalle,en").eq("solicitud_id", s.id).order("id", { ascending: false }).then(({ data, error }) => hist.replaceChildren(...(error ? [h("li", {}, "No se pudo cargar el historial.")] : data.map((e) => h("li", {}, h("span", {}, h("b", {}, ACCION[e.accion] || e.accion), h("small", {}, ` ${detalleEvento(e)}`)), h("small", {}, fHora(e.en)))))));
   return [miga,
-    h("header", { class: "cab" }, h("div", {}, h("h1", {}, nombre(s)), h("p", { class: "sub" }, `${TXT.cargo[s.cargo]} · ${s.codigo}`)), chip(s._sig.e, s._sig.t)),
+    h("header", { class: "cab" }, h("div", {}, h("h1", {}, nombre(s)), h("p", { class: "sub" }, `${cargos(s)} · ${s.codigo}`)), chip(s._sig.e, s._sig.t)),
     h("div", { class: "ficha" }, h("div", {},
       cerrada && h("section", { class: "panel" }, h("h2", {}, "No continuó"), h("div", { class: "trabajo" }, h("p", { class: "detalle" }, `Se cerró en ${NOMBRE_ETAPA[s.etapa].toLowerCase()}. Motivo: ${s.motivo_cierre}.`), h("div", { class: "fila" }, btn("Reabrir", (ev) => mover(s, "reabrir", {}, "Solicitud reabierta.", ev.currentTarget), "sec")))),
       h("ol", { class: "pasos" }, ETAPAS.map(([k, t], i) => { const e = i < iA ? "hecho" : i === iA && !cerrada ? "actual" : "espera";
@@ -288,7 +289,7 @@ function vFicha(id) {
           e === "actual" && s._sig.limite && h("p", { class: "detalle" }, `Responde: ${s._sig.quien === YO ? YO : s._sig.quien.toLowerCase()}, ${plazo(s._sig.limite)}.`),
           e === "actual" && h("div", { class: "trabajo" }, TRABAJO[k](s, s.pasos[k] || {})))); })),
       panelMensaje(s), perfil(s),
-      h("section", { class: "panel" }, h("h2", {}, "Lo que respondió"), h("dl", {}, dato("Horarios", lista("disponibilidad", d.disponibilidad)), dato("Puede empezar", TXT.desde[d.desde]), dato("Se moviliza en", TXT.transporte[d.transporte]), dato("Experiencia", TXT.experiencia[d.experiencia]), dato("Ha trabajado en", lista("lugares", d.lugares)), dato("Máquinas", lista("maquinas", d.maquinas)), dato("Certificados", lista("certificados", d.certificados)), dato("Supo de nosotros", TXT.como_supo[d.como_supo])),
+      h("section", { class: "panel" }, h("h2", {}, "Lo que respondió"), h("dl", {}, dato("Horarios", lista("disponibilidad", d.disponibilidad)), dato("Puede empezar", TXT.desde[d.desde]), dato("Se moviliza en", lista("transporte", [].concat(d.transporte || []))), dato("Experiencia", TXT.experiencia[d.experiencia]), dato("Ha trabajado en", lista("lugares", d.lugares)), dato("Máquinas", lista("maquinas", d.maquinas)), dato("Certificados", lista("certificados", d.certificados)), dato("Supo de nosotros", TXT.como_supo[d.como_supo])),
         d.trabajos?.length > 0 && [h("h3", {}, "Trabajos anteriores"), h("ul", { class: "trabajos" }, d.trabajos.map((t) => h("li", {}, h("b", {}, [t.cargo, t.empresa].filter(Boolean).join(" en ") || "Sin nombre"), t.tiempo && h("small", {}, t.tiempo), (t.referencia || t.telefono) && h("small", {}, "Referencia: " + [t.referencia, t.telefono].filter(Boolean).join(" · ")))))]),
       h("section", { class: "panel" }, h("h2", {}, "Historial"), hist)),
     h("aside", { class: "lado" }, h("h2", {}, "Datos"), h("dl", {}, dato("Documento", `${TXT.tipo_doc[s.tipo_doc]} ${s.documento}`), dato("Celular", s.celular), dato("Correo", d.correo), dato("Vive en", [d.barrio, s.municipio].filter(Boolean).join(", ")), dato("Recibida", fHora(s.recibida_en)), dato("Entró por", s.origen === "clara" ? "Clara" : "Enlace de Recursos Humanos"), dato("Expedición del documento", s.doc_expedicion && fmt(s.doc_expedicion + "T12:00:00-05:00", { day: "numeric", month: "long", year: "numeric" })), dato("Consultar antecedentes", s.aut_consultas_en ? "Autorizó" : "No ha autorizado"), dato("Compartir con el cliente", s.aut_cliente ? "Autorizó" : "No autorizó"), dato("Guardar para otras vacantes", s.aut_futuras ? "Autorizó" : "No autorizó")),
